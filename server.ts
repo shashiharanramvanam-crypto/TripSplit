@@ -10,7 +10,22 @@ import { isSupabaseConfigured, tripRepository } from './src/server/repository.ts
 import { geocodeLocationServer } from './src/server/geocoder.ts';
 import { fetchExplorePlacesServer } from './src/server/explorePlaces.ts';
 import { getFallbackSuggestions } from './src/lib/suggestions/fallback.ts';
-import type { ExploreCategory, StopSuggestion, TravelMode } from './src/types/trip.ts';
+import {
+  AuthError,
+  extractBearerFromHeader,
+  signGuestToken,
+  signInWithEmail,
+  signUpWithEmail,
+  verifyBearerToken,
+  verifyGuestToken,
+} from './src/server/auth.ts';
+import {
+  buildInvitePreview,
+  canPerformAdminAction,
+  evaluateTripAccess,
+  type TripCallerContext,
+} from './src/lib/auth/access.ts';
+import type { AuthUser, ExploreCategory, StopSuggestion, TravelMode, TripBundle } from './src/types/trip.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const distPath = path.resolve(process.cwd(), 'dist');
@@ -72,6 +87,9 @@ function broadcastPresence(joinCode: string) {
 }
 
 function handleError(res: Response, err: unknown) {
+  if (err instanceof AuthError) {
+    return res.status(err.status).json({ error: err.message, code: 'AUTH_ERROR' });
+  }
   if (err instanceof StoreError) {
     return res.status(err.statusCode).json({ error: err.message, code: err.code });
   }
@@ -79,19 +97,85 @@ function handleError(res: Response, err: unknown) {
   return res.status(500).json({ error: 'Internal server error', code: 'INTERNAL_ERROR' });
 }
 
+async function resolveCaller(req: Request): Promise<{
+  user: AuthUser | null;
+  caller: TripCallerContext;
+}> {
+  const bearer = extractBearerFromHeader(req.headers.authorization);
+  const user = await verifyBearerToken(bearer);
+  const rawGuest =
+    typeof req.headers['x-guest-token'] === 'string' ? req.headers['x-guest-token'] : null;
+  const guestSession = verifyGuestToken(rawGuest);
+  const inviteToken =
+    typeof req.query.invite === 'string' && req.query.invite.trim()
+      ? req.query.invite.trim()
+      : typeof req.body?.inviteToken === 'string' && req.body.inviteToken.trim()
+        ? req.body.inviteToken.trim()
+        : null;
+
+  return {
+    user,
+    caller: {
+      userId: user?.id ?? null,
+      guestSession,
+      inviteToken,
+    },
+  };
+}
+
+async function requireMemberAccess(req: Request, tripId: string): Promise<{
+  bundle: TripBundle;
+  user: AuthUser | null;
+  caller: TripCallerContext;
+}> {
+  const bundle = await tripRepository.findById(tripId);
+  if (!bundle) {
+    throw new StoreError('Trip not found', 404, 'TRIP_NOT_FOUND');
+  }
+  const { user, caller } = await resolveCaller(req);
+  const decision = evaluateTripAccess(bundle, caller);
+  if (!decision.allowed || decision.mode !== 'full') {
+    throw new StoreError(
+      'This trip is private to its members. Sign in or join with a valid invite link.',
+      403,
+      'PRIVATE_TRIP'
+    );
+  }
+  return { bundle, user, caller };
+}
+
+async function requireAdminAccess(req: Request, tripId: string): Promise<{
+  bundle: TripBundle;
+  user: AuthUser | null;
+  caller: TripCallerContext;
+}> {
+  const ctx = await requireMemberAccess(req, tripId);
+  if (!canPerformAdminAction(ctx.bundle, ctx.caller)) {
+    throw new StoreError(
+      'Only a Trip Admin can perform this action on a private trip.',
+      403,
+      'ADMIN_REQUIRED'
+    );
+  }
+  return ctx;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
   // 1. Health Endpoint
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', async (_req: Request, res: Response) => {
     const geminiConfigured = Boolean(
       process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
     );
+    const authSchema = await tripRepository.checkAuthSchema().catch(() => null);
     res.json({
       ok: true,
       storage: tripRepository.backend,
       supabaseConfigured: isSupabaseConfigured(),
+      supabaseServiceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
+      authSchema,
       realtime: 'websocket',
       geminiConfigured,
       timestamp: new Date().toISOString(),
@@ -129,9 +213,60 @@ async function startServer() {
     }
   });
 
+  // 2c. User Account Authentication & Personal Dashboard Endpoints
+  app.post('/api/auth/signup', async (req: Request, res: Response) => {
+    try {
+      const { email, password, displayName } = req.body ?? {};
+      const result = await signUpWithEmail(
+        String(email ?? ''),
+        String(password ?? ''),
+        String(displayName ?? '')
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    try {
+      const { email, password } = req.body ?? {};
+      const result = await signInWithEmail(String(email ?? ''), String(password ?? ''));
+      res.json(result);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.get('/api/auth/me', async (req: Request, res: Response) => {
+    try {
+      const { user } = await resolveCaller(req);
+      if (!user) {
+        return res.status(401).json({ error: 'Not authenticated', code: 'UNAUTHORIZED' });
+      }
+      res.json({ user });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.get('/api/my-trips', async (req: Request, res: Response) => {
+    try {
+      const { user } = await resolveCaller(req);
+      if (!user) {
+        return res.status(401).json({ error: 'Sign in to view your trips.', code: 'UNAUTHORIZED' });
+      }
+      const trips = await tripRepository.listTripsForUser(user.id);
+      res.json({ trips });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
   // 3. Trip CRUD & Collaboration Endpoints
   app.post('/api/trips', async (req: Request, res: Response) => {
     try {
+      const { user } = await resolveCaller(req);
       const body = { ...(req.body ?? {}) };
       if (
         typeof body.origin === 'string' &&
@@ -153,8 +288,22 @@ async function startServer() {
           body.destinationLng = geo.lng;
         }
       }
-      const result = await tripRepository.createTrip(body);
-      res.status(201).json(result);
+
+      const visibility = user && body.visibility !== 'guest' ? 'private' : 'guest';
+      const adminName = String(body.adminName ?? user?.displayName ?? '').trim();
+
+      const result = await tripRepository.createTrip({
+        ...body,
+        adminName,
+        ownerUserId: user?.id ?? null,
+        visibility,
+      });
+
+      const guestToken = !user
+        ? signGuestToken(result.bundle.trip.id, result.adminMember.id)
+        : undefined;
+
+      res.status(201).json({ ...result, guestToken });
     } catch (err) {
       handleError(res, err);
     }
@@ -164,8 +313,31 @@ async function startServer() {
     try {
       const bundle = await tripRepository.findByJoinCode(req.params.joinCode);
       if (!bundle) {
-        return res.status(404).json({ error: 'Trip not found. Check your join code or invite link.', code: 'TRIP_NOT_FOUND' });
+        return res.status(404).json({
+          error: 'Trip not found. Check your join code or invite link.',
+          code: 'TRIP_NOT_FOUND',
+        });
       }
+
+      const { caller } = await resolveCaller(req);
+      const decision = evaluateTripAccess(bundle, caller);
+
+      if (!decision.allowed) {
+        const msg =
+          decision.reason === 'INVITE_REVOKED'
+            ? 'This invite link is no longer active. Ask a Trip Admin for a fresh invite link.'
+            : 'This trip is private to its members. Sign in with an invited account or open an active invite link.';
+        return res.status(403).json({
+          error: msg,
+          code: decision.reason,
+          joinCode: bundle.trip.joinCode,
+        });
+      }
+
+      if (decision.mode === 'invite_preview') {
+        return res.json(buildInvitePreview(bundle, caller.inviteToken!));
+      }
+
       res.json(bundle);
     } catch (err) {
       handleError(res, err);
@@ -174,8 +346,37 @@ async function startServer() {
 
   app.patch('/api/trips/:tripId/status', async (req: Request, res: Response) => {
     try {
+      await requireAdminAccess(req, req.params.tripId);
       const status = req.body?.status === 'closed' ? 'closed' : 'active';
       const bundle = await tripRepository.setTripStatus(req.params.tripId, status);
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // 3b. Revocable Invite Controls (Trip Admin only on private trips)
+  app.patch('/api/trips/:tripId/invite', async (req: Request, res: Response) => {
+    try {
+      await requireAdminAccess(req, req.params.tripId);
+      const inviteEnabled = Boolean(req.body?.inviteEnabled);
+      const bundle = await tripRepository.updateInviteSettings(req.params.tripId, {
+        inviteEnabled,
+      });
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.post('/api/trips/:tripId/invite/rotate', async (req: Request, res: Response) => {
+    try {
+      await requireAdminAccess(req, req.params.tripId);
+      const bundle = await tripRepository.updateInviteSettings(req.params.tripId, {
+        rotateToken: true,
+      });
       broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
       res.json(bundle);
     } catch (err) {
@@ -186,10 +387,62 @@ async function startServer() {
   // 4. Member Endpoints
   app.post('/api/trips/:tripId/members', async (req: Request, res: Response) => {
     try {
+      const existing = await tripRepository.findById(req.params.tripId);
+      if (!existing) {
+        throw new StoreError('Trip not found', 404, 'TRIP_NOT_FOUND');
+      }
+
+      const { user, caller } = await resolveCaller(req);
+      const decision = evaluateTripAccess(existing, caller);
+      if (!decision.allowed) {
+        throw new StoreError(
+          decision.reason === 'INVITE_REVOKED'
+            ? 'This invite link has been paused or revoked by a Trip Admin.'
+            : 'A valid invite link is required to join this private trip.',
+          403,
+          decision.reason
+        );
+      }
+
       const { name, joinedAt } = req.body ?? {};
-      const result = await tripRepository.joinTrip(req.params.tripId, String(name ?? ''), joinedAt);
+      const finalName = String(name ?? user?.displayName ?? '').trim();
+      const result = await tripRepository.joinTrip(req.params.tripId, finalName, joinedAt, {
+        userId: user?.id ?? null,
+        isGuest: !user,
+      });
+
+      const guestToken = !user
+        ? signGuestToken(result.bundle.trip.id, result.member.id)
+        : undefined;
+
       broadcastTripUpdate(result.bundle.trip.joinCode, result.bundle.trip.routeVersion);
-      res.status(201).json(result);
+      res.status(201).json({ ...result, guestToken });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.post('/api/trips/:tripId/members/:memberId/claim', async (req: Request, res: Response) => {
+    try {
+      const { user, caller } = await resolveCaller(req);
+      if (!user) {
+        throw new StoreError('Sign in to link this traveler profile to your account.', 401, 'UNAUTHORIZED');
+      }
+      const existing = await tripRepository.findById(req.params.tripId);
+      if (!existing) throw new StoreError('Trip not found', 404, 'TRIP_NOT_FOUND');
+      if (
+        existing.trip.visibility === 'private' &&
+        caller.guestSession?.memberId !== req.params.memberId
+      ) {
+        throw new StoreError('Unable to verify guest profile ownership.', 403, 'FORBIDDEN');
+      }
+      const bundle = await tripRepository.claimGuestMember(
+        req.params.tripId,
+        req.params.memberId,
+        user.id
+      );
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
     } catch (err) {
       handleError(res, err);
     }
@@ -197,6 +450,7 @@ async function startServer() {
 
   app.patch('/api/trips/:tripId/members/:memberId', async (req: Request, res: Response) => {
     try {
+      await requireAdminAccess(req, req.params.tripId);
       const bundle = await tripRepository.updateMember(req.params.tripId, req.params.memberId, req.body ?? {});
       broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
       res.json(bundle);
@@ -208,6 +462,7 @@ async function startServer() {
   // 5. Atomic Multi-Stop Route Endpoints
   app.post('/api/trips/:tripId/stops/insert', async (req: Request, res: Response) => {
     try {
+      await requireMemberAccess(req, req.params.tripId);
       const body = { ...(req.body ?? {}) };
       if (
         typeof body.name === 'string' &&
@@ -229,6 +484,7 @@ async function startServer() {
 
   app.post('/api/trips/:tripId/stops/reorder', async (req: Request, res: Response) => {
     try {
+      await requireMemberAccess(req, req.params.tripId);
       const { expectedVersion, orderedStopIds } = req.body ?? {};
       const bundle = await tripRepository.reorderStopsAtomic(
         req.params.tripId,
@@ -244,6 +500,7 @@ async function startServer() {
 
   app.patch('/api/trips/:tripId/stops/:stopId', async (req: Request, res: Response) => {
     try {
+      await requireMemberAccess(req, req.params.tripId);
       const patch = { ...(req.body ?? {}) };
       if (
         typeof patch.name === 'string' &&
@@ -267,6 +524,7 @@ async function startServer() {
 
   app.delete('/api/trips/:tripId/stops/:stopId', async (req: Request, res: Response) => {
     try {
+      await requireMemberAccess(req, req.params.tripId);
       const expectedVersion = Number(req.query.expectedVersion ?? req.body?.expectedVersion);
       const bundle = await tripRepository.deleteStopAtomic(req.params.tripId, expectedVersion, req.params.stopId);
       broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
@@ -278,6 +536,7 @@ async function startServer() {
 
   app.patch('/api/trips/:tripId/legs/:legId', async (req: Request, res: Response) => {
     try {
+      await requireMemberAccess(req, req.params.tripId);
       const bundle = await tripRepository.updateLegMode(
         req.params.tripId,
         req.params.legId,
@@ -293,6 +552,17 @@ async function startServer() {
   // 6. Atomic Expense Endpoints
   app.post('/api/trips/:tripId/expenses', async (req: Request, res: Response) => {
     try {
+      const ctx = await requireMemberAccess(req, req.params.tripId);
+      const hasOverride =
+        Array.isArray(req.body?.splits) &&
+        req.body.splits.some((s: { isAdminOverride?: boolean }) => Boolean(s?.isAdminOverride));
+      if (hasOverride && !canPerformAdminAction(ctx.bundle, ctx.caller)) {
+        throw new StoreError(
+          'Only a Trip Admin can apply a late-joiner or early-exit override.',
+          403,
+          'ADMIN_REQUIRED'
+        );
+      }
       const bundle = await tripRepository.upsertExpenseAtomic(req.params.tripId, req.body);
       broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
       res.status(201).json(bundle);
@@ -303,6 +573,7 @@ async function startServer() {
 
   app.delete('/api/trips/:tripId/expenses/:expenseId', async (req: Request, res: Response) => {
     try {
+      await requireMemberAccess(req, req.params.tripId);
       const bundle = await tripRepository.deleteExpense(req.params.tripId, req.params.expenseId);
       broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
       res.json(bundle);

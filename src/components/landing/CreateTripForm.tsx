@@ -1,16 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { createTrip } from '../../lib/api/tripService';
 import { PlaceAutocompleteInput } from '../maps/PlaceAutocompleteInput';
-import type { CurrencyCode } from '../../types/trip';
+import type { CurrencyCode, TripVisibility } from '../../types/trip';
 
 interface CreateTripFormProps {
+  defaultAdminName?: string;
+  visibility?: TripVisibility;
   onCreated: (joinCode: string, tripId: string, adminMemberId: string) => void;
 }
 
 const CURRENCIES: CurrencyCode[] = ['INR', 'USD', 'EUR', 'GBP'];
 
-export function CreateTripForm({ onCreated }: CreateTripFormProps) {
+export function CreateTripForm({
+  defaultAdminName = '',
+  visibility,
+  onCreated,
+}: CreateTripFormProps) {
   const today = new Date().toISOString().slice(0, 10);
   const nextWeek = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
 
@@ -28,9 +34,15 @@ export function CreateTripForm({ onCreated }: CreateTripFormProps) {
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(nextWeek);
   const [baseCurrency, setBaseCurrency] = useState<CurrencyCode>('INR');
-  const [adminName, setAdminName] = useState('');
+  const [adminName, setAdminName] = useState(defaultAdminName);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (defaultAdminName && !adminName) {
+      setAdminName(defaultAdminName);
+    }
+  }, [defaultAdminName, adminName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,6 +71,7 @@ export function CreateTripForm({ onCreated }: CreateTripFormProps) {
         endDate,
         baseCurrency,
         adminName: adminName.trim(),
+        visibility,
       });
       onCreated(bundle.trip.joinCode, bundle.trip.id, adminMember.id);
     } catch (err) {
@@ -201,7 +214,13 @@ export function CreateTripForm({ onCreated }: CreateTripFormProps) {
         disabled={submitting}
         className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
       >
-        {submitting ? 'Creating trip...' : 'Create collaborative trip'}
+        {submitting
+          ? 'Creating trip...'
+          : visibility === 'private'
+            ? 'Create private trip'
+            : visibility === 'guest'
+              ? 'Create quick guest trip'
+              : 'Create collaborative trip'}
         <ArrowRight className="w-4 h-4" />
       </button>
     </form>

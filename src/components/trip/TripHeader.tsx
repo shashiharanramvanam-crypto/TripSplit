@@ -55,6 +55,15 @@ export function TripHeader({
               >
                 · {isClosed ? 'Closed' : 'Active'}
               </span>
+              {trip.visibility === 'private' && (
+                <span
+                  className="hidden sm:inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-neutral-400 whitespace-nowrap shrink-0"
+                  title="Private to invited trip members"
+                >
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  Private
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
               <span className="truncate max-w-[140px] sm:max-w-none">

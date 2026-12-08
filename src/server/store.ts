@@ -162,6 +162,20 @@ class TripStore {
     return null;
   }
 
+  findById(tripId: string): TripBundle | null {
+    const bundle = this.bundles.get(tripId);
+    return bundle ? this.cloneBundle(bundle) : null;
+  }
+
+  findManyByIds(tripIds: string[]): TripBundle[] {
+    const out: TripBundle[] = [];
+    for (const id of tripIds) {
+      const b = this.bundles.get(id);
+      if (b) out.push(this.cloneBundle(b));
+    }
+    return out;
+  }
+
   getById(tripId: string): TripBundle {
     const bundle = this.bundles.get(tripId);
     if (!bundle) {
@@ -272,6 +286,7 @@ class TripStore {
         status: 'active',
         routeVersion: 1,
         isDemo: false,
+        visibility: 'guest',
         createdAt: nowIso,
       },
       members: [adminMember],

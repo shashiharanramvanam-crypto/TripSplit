@@ -1,17 +1,27 @@
 import type {
+  AuthUser,
   CurrencyCode,
   ExpenseCategory,
   ExploreCategory,
   ExplorePlacesResponse,
   Member,
   MemberRole,
+  MyTripSummary,
   SplitType,
   StopSuggestion,
   TravelMode,
   TripBundle,
+  TripInvitePreview,
   TripStatus,
+  TripVisibility,
 } from '../../types/trip';
 import { notifyMapsQuotaExceeded } from '../maps/quota';
+import {
+  getAccessToken,
+  getGuestTokenForTrip,
+  setGuestToken,
+} from '../auth/sessionMemory';
+import { parseJoinInput } from '../auth/access';
 
 export class RouteConflictError extends Error {
   constructor(message = 'Route was updated by a teammate — refreshed to latest order') {
@@ -31,10 +41,28 @@ export class ApiError extends Error {
   }
 }
 
+function buildAuthHeaders(url: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = getAccessToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const tripMatch = /\/api\/trips\/([^/?#]+)/i.exec(url);
+  if (tripMatch) {
+    const tripKey = decodeURIComponent(tripMatch[1]);
+    const guestTok = getGuestTokenForTrip(tripKey);
+    if (guestTok) {
+      headers['X-Guest-Token'] = guestTok;
+    }
+  }
+  return headers;
+}
+
 async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: {
       'Content-Type': 'application/json',
+      ...buildAuthHeaders(url),
       ...(options?.headers ?? {}),
     },
     ...options,
@@ -51,12 +79,42 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export function extractJoinCode(input: string): string {
-  const trimmed = input.trim();
-  const match = /\/trip\/([A-Za-z0-9_-]+)/i.exec(trimmed);
-  if (match) {
-    return match[1].toUpperCase();
-  }
-  return trimmed.toUpperCase();
+  return parseJoinInput(input).joinCode;
+}
+
+export { parseJoinInput };
+
+export interface AuthResponse {
+  status: 'signed_in' | 'confirm_email';
+  accessToken?: string;
+  user?: AuthUser;
+  message?: string;
+}
+
+export async function authSignUp(payload: {
+  email: string;
+  password: string;
+  displayName: string;
+}): Promise<AuthResponse> {
+  return requestJson('/api/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function authSignIn(payload: {
+  email: string;
+  password: string;
+}): Promise<AuthResponse> {
+  return requestJson('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchMyTrips(): Promise<MyTripSummary[]> {
+  const data = await requestJson<{ trips: MyTripSummary[] }>('/api/my-trips');
+  return data.trips ?? [];
 }
 
 export async function launchOrResetDemoTrip(reset = false): Promise<{ joinCode: string; bundle: TripBundle }> {
@@ -78,26 +136,86 @@ export async function createTrip(payload: {
   endDate: string;
   baseCurrency: CurrencyCode;
   adminName: string;
-}): Promise<{ bundle: TripBundle; adminMember: Member }> {
-  return requestJson('/api/trips', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  visibility?: TripVisibility;
+}): Promise<{ bundle: TripBundle; adminMember: Member; guestToken?: string }> {
+  const res = await requestJson<{ bundle: TripBundle; adminMember: Member; guestToken?: string }>(
+    '/api/trips',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (res.guestToken) {
+    setGuestToken(res.bundle.trip.id, res.bundle.trip.joinCode, res.guestToken);
+  }
+  return res;
 }
 
-export async function getTripBundleByJoinCode(joinCode: string): Promise<TripBundle> {
+export async function getTripBundleByJoinCode(
+  joinCode: string,
+  inviteToken?: string | null
+): Promise<TripBundle> {
+  const result = await getTripOrPreviewByJoinCode(joinCode, inviteToken);
+  if (result.kind !== 'bundle') {
+    throw new ApiError('Join this private trip via invite link to open it.', 403, 'PRIVATE_TRIP');
+  }
+  return result.bundle;
+}
+
+export async function getTripOrPreviewByJoinCode(
+  joinCode: string,
+  inviteToken?: string | null
+): Promise<{ kind: 'bundle'; bundle: TripBundle } | { kind: 'preview'; preview: TripInvitePreview }> {
   const clean = encodeURIComponent(extractJoinCode(joinCode));
-  return requestJson(`/api/trips/${clean}`);
+  const qs = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : '';
+  const data = await requestJson<TripBundle | TripInvitePreview>(`/api/trips/${clean}${qs}`);
+  if ('access' in data && data.access === 'invite_preview') {
+    return { kind: 'preview', preview: data };
+  }
+  return { kind: 'bundle', bundle: data as TripBundle };
 }
 
 export async function joinTripAsMember(
   tripId: string,
   name: string,
-  joinedAt?: string
-): Promise<{ bundle: TripBundle; member: Member }> {
-  return requestJson(`/api/trips/${tripId}/members`, {
+  joinedAt?: string,
+  inviteToken?: string | null
+): Promise<{ bundle: TripBundle; member: Member; guestToken?: string }> {
+  const res = await requestJson<{ bundle: TripBundle; member: Member; guestToken?: string }>(
+    `/api/trips/${tripId}/members`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ name, joinedAt, inviteToken: inviteToken ?? undefined }),
+    }
+  );
+  if (res.guestToken) {
+    setGuestToken(res.bundle.trip.id, res.bundle.trip.joinCode, res.guestToken);
+  }
+  return res;
+}
+
+export async function claimGuestMemberProfile(
+  tripId: string,
+  memberId: string
+): Promise<TripBundle> {
+  return requestJson(`/api/trips/${tripId}/members/${memberId}/claim`, {
     method: 'POST',
-    body: JSON.stringify({ name, joinedAt }),
+  });
+}
+
+export async function setTripInviteEnabled(
+  tripId: string,
+  inviteEnabled: boolean
+): Promise<TripBundle> {
+  return requestJson(`/api/trips/${tripId}/invite`, {
+    method: 'PATCH',
+    body: JSON.stringify({ inviteEnabled }),
+  });
+}
+
+export async function rotateTripInviteLink(tripId: string): Promise<TripBundle> {
+  return requestJson(`/api/trips/${tripId}/invite/rotate`, {
+    method: 'POST',
   });
 }
 

@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Lock, UserCheck } from 'lucide-react';
 import { CreateTripForm } from './CreateTripForm';
 import { JoinTripForm } from './JoinTripForm';
 import { launchOrResetDemoTrip } from '../../lib/api/tripService';
+import { useAuth } from '../../lib/auth/AuthContext';
 import { useToast } from '../ui/Toast';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
 interface LandingPageProps {
-  onNavigateTrip: (joinCode: string) => void;
+  onNavigateTrip: (joinCode: string, inviteToken?: string | null) => void;
 }
 
 export function LandingPage({ onNavigateTrip }: LandingPageProps) {
+  const { openAuthModal } = useAuth();
   const { showToast } = useToast();
   const [launchingDemo, setLaunchingDemo] = useState(false);
 
@@ -52,25 +54,32 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
               How it works
             </a>
             <a href="#workspace-forms" className="hover:text-slate-900 dark:hover:text-neutral-100 transition-colors whitespace-nowrap shrink-0">
-              Create trip
+              Quick guest trip
             </a>
             <a href="#workspace-forms" className="hover:text-slate-900 dark:hover:text-neutral-100 transition-colors whitespace-nowrap shrink-0">
-              Join code
+              Join invite
             </a>
             <a href="#demo-preview" className="hover:text-slate-900 dark:hover:text-neutral-100 transition-colors whitespace-nowrap shrink-0">
               Rajasthan demo
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <ThemeToggle />
+            <button
+              type="button"
+              onClick={() => openAuthModal({ mode: 'login' })}
+              className="px-3 sm:px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-neutral-200 bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              Sign in
+            </button>
             <button
               type="button"
               onClick={handleLaunchDemo}
               disabled={launchingDemo}
               className="px-3.5 sm:px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              {launchingDemo ? 'Opening...' : 'Launch Live Demo'}
+              {launchingDemo ? 'Opening...' : 'Try Demo'}
             </button>
           </div>
         </div>
@@ -88,7 +97,7 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
                 Plan multi-stop group trips and settle every rupee fairly.
               </h1>
               <p className="mt-4 text-base text-slate-600 dark:text-neutral-400 max-w-xl leading-relaxed">
-                Build shared itineraries with distinct travel modes between every stop, track group expenses with automatic late-joiner and early-exit rules, and close out with minimal settlement transfers.
+                Build shared itineraries with distinct travel modes between every stop, track group expenses with automatic late-joiner and early-exit rules, and keep account trips private with revocable invite links.
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -101,14 +110,23 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
                   {launchingDemo ? 'Launching Rajasthan Trip...' : 'Launch Live Rajasthan Demo'}
                   <ArrowRight className="w-4 h-4" />
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => openAuthModal({ mode: 'signup' })}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-slate-800 dark:text-neutral-100 bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-900 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <UserCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                  Create free account
+                </button>
               </div>
 
               <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-neutral-400">
-                <span>No signup required</span>
+                <span>No signup required to try or join</span>
+                <span aria-hidden="true">·</span>
+                <span>Private trips &amp; revocable links with an account</span>
                 <span aria-hidden="true">·</span>
                 <span>Demo code: <span className="font-mono-num text-slate-800 dark:text-neutral-200 font-medium">RAJ-DEMO</span></span>
-                <span aria-hidden="true">·</span>
-                <span>Role switcher included for Aman (Admin) &amp; Neha (Day 4 Joiner)</span>
               </div>
             </div>
 
@@ -175,20 +193,43 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
           </div>
         </section>
 
-        {/* Create & Join Side-by-Side Section */}
+        {/* Create & Join Side-by-Side Section (No-Signup Quick Guest Mode) */}
         <section id="workspace-forms" className="max-w-6xl mx-auto px-4 sm:px-6 pb-14">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-slate-500 dark:text-neutral-400">
+              No-signup guest mode — start immediately, or{' '}
+              <button
+                type="button"
+                onClick={() => openAuthModal({ mode: 'signup' })}
+                className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+              >
+                sign in for private trips &amp; your personal dashboard
+              </button>
+              .
+            </p>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7 bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl p-6 sm:p-7">
               <div className="mb-5">
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-neutral-100">Create a new trip</h2>
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-neutral-100">Create a quick guest trip</h2>
                 <p className="text-sm text-slate-500 dark:text-neutral-400 mt-1">
-                  Start with your origin and destination, then invite friends and insert stops along the way.
+                  Start right away without creating an account. Want private member-only access?{' '}
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal({ mode: 'login' })}
+                    className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                  >
+                    Sign in first
+                  </button>
+                  .
                 </p>
               </div>
               <CreateTripForm
+                visibility="guest"
                 onCreated={(joinCode, tripId, adminMemberId) => {
                   localStorage.setItem(`tripsplit_member_${tripId}`, adminMemberId);
-                  showToast(`Trip created! Share join code ${joinCode} with your group.`, 'success');
+                  showToast(`Guest trip created! Share code ${joinCode} with your group.`, 'success');
                   onNavigateTrip(joinCode);
                 }}
               />
@@ -198,15 +239,18 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
               <div className="mb-5">
                 <h2 className="text-lg font-semibold text-slate-900 dark:text-neutral-100">Join an existing trip</h2>
                 <p className="text-sm text-slate-500 dark:text-neutral-400 mt-1">
-                  Have a code or invite link from a Trip Admin? Jump straight into the shared workspace.
+                  Paste a friend’s private invite link or a guest join code to open the shared workspace.
                 </p>
               </div>
-              <JoinTripForm onJoined={onNavigateTrip} />
+              <JoinTripForm onJoined={(joinCode, inviteToken) => onNavigateTrip(joinCode, inviteToken)} />
 
-              <div className="mt-8 pt-6 border-t border-slate-200 dark:border-neutral-800">
-                <h3 className="text-xs font-semibold text-slate-900 dark:text-neutral-100">Quick demo access</h3>
-                <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 leading-relaxed">
-                  Open two browser tabs to <span className="font-mono-num text-slate-800 dark:text-neutral-200">/trip/RAJ-DEMO</span> to test real-time WebSocket sync between Aman (Admin) and Neha (Late Joiner).
+              <div className="mt-8 pt-6 border-t border-slate-200 dark:border-neutral-800 space-y-2">
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-neutral-100 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                  Privacy for real trips
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-neutral-400 leading-relaxed">
+                  Signed-in trips stay private to invited members, let Trip Admins pause or regenerate invite links anytime, and still allow friends to join without signing up.
                 </p>
               </div>
             </div>

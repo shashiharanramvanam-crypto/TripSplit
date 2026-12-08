@@ -1,10 +1,18 @@
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 export type TripStatus = 'active' | 'closed';
+export type TripVisibility = 'private' | 'guest';
 export type MemberRole = 'admin' | 'member';
 export type StopType = 'origin' | 'intermediate' | 'destination';
 export type TravelMode = 'car' | 'bus' | 'train' | 'flight' | 'bike' | 'walk';
 export type ExpenseCategory = 'stay' | 'food' | 'transport' | 'activities' | 'shopping' | 'other';
 export type SplitType = 'equal' | 'exact';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  provider: 'supabase' | 'local';
+}
 
 export interface Trip {
   id: string;
@@ -18,6 +26,10 @@ export interface Trip {
   status: TripStatus;
   routeVersion: number;
   isDemo: boolean;
+  visibility: TripVisibility;
+  ownerUserId?: string | null;
+  inviteToken?: string | null;
+  inviteEnabled?: boolean;
   createdAt: string;
 }
 
@@ -29,6 +41,44 @@ export interface Member {
   joinedAt: string; // ISO UTC timestamp
   leftAt: string | null; // ISO UTC timestamp or null if still active
   isActive: boolean;
+  userId?: string | null;
+  isGuest?: boolean;
+}
+
+export interface MyTripSummary {
+  id: string;
+  joinCode: string;
+  name: string;
+  origin: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  baseCurrency: CurrencyCode;
+  status: TripStatus;
+  visibility: TripVisibility;
+  role: MemberRole;
+  memberCount: number;
+  stopCount: number;
+  inviteEnabled: boolean;
+  createdAt: string;
+}
+
+export interface TripInvitePreview {
+  access: 'invite_preview';
+  inviteToken: string;
+  trip: {
+    id: string;
+    joinCode: string;
+    name: string;
+    origin: string;
+    destination: string;
+    startDate: string;
+    endDate: string;
+    baseCurrency: CurrencyCode;
+    status: TripStatus;
+    visibility: TripVisibility;
+    memberCount: number;
+  };
 }
 
 export interface Stop {

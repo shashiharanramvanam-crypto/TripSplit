@@ -30,6 +30,10 @@ interface TripRow {
   status: TripStatus;
   route_version: number;
   is_demo: boolean;
+  visibility?: 'private' | 'guest';
+  owner_user_id?: string | null;
+  invite_token?: string | null;
+  invite_enabled?: boolean;
   created_at: string;
 }
 
@@ -41,6 +45,8 @@ interface MemberRow {
   joined_at: string;
   left_at: string | null;
   is_active: boolean;
+  user_id?: string | null;
+  is_guest?: boolean;
 }
 
 interface StopRow {
@@ -101,6 +107,10 @@ function mapTrip(r: TripRow): Trip {
     status: r.status,
     routeVersion: Number(r.route_version),
     isDemo: Boolean(r.is_demo),
+    visibility: r.is_demo ? 'guest' : r.visibility ?? 'guest',
+    ownerUserId: r.owner_user_id ?? null,
+    inviteToken: r.invite_token ?? null,
+    inviteEnabled: typeof r.invite_enabled === 'boolean' ? r.invite_enabled : true,
     createdAt: r.created_at,
   };
 }
@@ -114,6 +124,8 @@ function mapMember(r: MemberRow): Member {
     joinedAt: r.joined_at,
     leftAt: r.left_at,
     isActive: Boolean(r.is_active),
+    userId: r.user_id ?? null,
+    isGuest: typeof r.is_guest === 'boolean' ? r.is_guest : !r.user_id,
   };
 }
 
@@ -242,6 +254,106 @@ export class SupabaseTripStore {
     if (error) translatePgError(error);
     if (!data) throw new StoreError('Trip not found', 404, 'TRIP_NOT_FOUND');
     return this.loadBundleByTripRow(data as TripRow);
+  }
+
+  async checkAuthSchema(): Promise<{
+    profilesTableReady: boolean;
+    tripsPrivacyColumnsReady: boolean;
+    membersOwnershipColumnsReady: boolean;
+  }> {
+    const [profilesRes, tripsRes, membersRes] = await Promise.all([
+      this.client.from('profiles').select('id').limit(1),
+      this.client
+        .from('trips')
+        .select('visibility, owner_user_id, invite_token, invite_enabled')
+        .limit(1),
+      this.client.from('members').select('user_id, is_guest').limit(1),
+    ]);
+    // With anon key + RLS enabled on profiles, 42501 means the table exists and is properly protected
+    const profilesExists =
+      !profilesRes.error ||
+      profilesRes.error.code === '42501' ||
+      (profilesRes.error.message || '').toLowerCase().includes('permission denied');
+    return {
+      profilesTableReady: profilesExists,
+      tripsPrivacyColumnsReady: !tripsRes.error,
+      membersOwnershipColumnsReady: !membersRes.error,
+    };
+  }
+
+  async findById(tripId: string): Promise<TripBundle | null> {
+    const { data, error } = await this.client.from('trips').select('*').eq('id', tripId).maybeSingle();
+    if (error) translatePgError(error);
+    if (!data) return null;
+    return this.loadBundleByTripRow(data as TripRow);
+  }
+
+  async findManyByIds(tripIds: string[]): Promise<TripBundle[]> {
+    if (tripIds.length === 0) return [];
+    const { data, error } = await this.client
+      .from('trips')
+      .select('*')
+      .in('id', tripIds)
+      .order('created_at', { ascending: false });
+    if (error) translatePgError(error);
+    const rows = (data as TripRow[]) ?? [];
+    return Promise.all(rows.map((r) => this.loadBundleByTripRow(r)));
+  }
+
+  async findTripIdsForUserColumn(userId: string): Promise<string[]> {
+    try {
+      const [ownedRes, memRes] = await Promise.all([
+        this.client.from('trips').select('id').eq('owner_user_id', userId),
+        this.client.from('members').select('trip_id').eq('user_id', userId),
+      ]);
+      const ids = new Set<string>();
+      if (!ownedRes.error && Array.isArray(ownedRes.data)) {
+        for (const r of ownedRes.data as Array<{ id: string }>) ids.add(r.id);
+      }
+      if (!memRes.error && Array.isArray(memRes.data)) {
+        for (const r of memRes.data as Array<{ trip_id: string }>) ids.add(r.trip_id);
+      }
+      return Array.from(ids);
+    } catch {
+      return [];
+    }
+  }
+
+  async syncTripPrivacyColumns(
+    tripId: string,
+    patch: {
+      visibility?: 'private' | 'guest';
+      ownerUserId?: string | null;
+      inviteToken?: string | null;
+      inviteEnabled?: boolean;
+    }
+  ): Promise<void> {
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.visibility !== undefined) dbPatch.visibility = patch.visibility;
+    if (patch.ownerUserId !== undefined) dbPatch.owner_user_id = patch.ownerUserId;
+    if (patch.inviteToken !== undefined) dbPatch.invite_token = patch.inviteToken;
+    if (patch.inviteEnabled !== undefined) dbPatch.invite_enabled = patch.inviteEnabled;
+    if (Object.keys(dbPatch).length === 0) return;
+    try {
+      await this.client.from('trips').update(dbPatch).eq('id', tripId);
+    } catch {
+      // Safe no-op before user runs supabase/auth_privacy_migration.sql
+    }
+  }
+
+  async syncMemberOwnershipColumns(
+    memberId: string,
+    patch: { userId?: string | null; isGuest?: boolean }
+  ): Promise<void> {
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.userId !== undefined) dbPatch.user_id = patch.userId;
+    if (patch.isGuest !== undefined) dbPatch.is_guest = patch.isGuest;
+    if (Object.keys(dbPatch).length === 0) return;
+    try {
+      await this.client.from('members').update(dbPatch).eq('id', memberId);
+    } catch {
+      // Safe no-op before user runs supabase/auth_privacy_migration.sql
+    }
   }
 
   async findByJoinCode(joinCode: string): Promise<TripBundle | null> {

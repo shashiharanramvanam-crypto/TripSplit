@@ -18,6 +18,7 @@ export function buildRajasthanDemoBundle(): TripBundle {
     status: 'active',
     routeVersion: 3,
     isDemo: true,
+    visibility: 'guest',
     createdAt: '2026-12-06T12:00:00.000Z',
   };
 
