@@ -22,6 +22,7 @@ import { ExpenseModal } from './ExpenseModal';
 import { BalancesTab } from './BalancesTab';
 import { MembersTab } from './MembersTab';
 import { SettlementDashboard } from './SettlementDashboard';
+import { DemoKickoffModal } from '../landing/DemoKickoffModal';
 import { LoadingSkeleton, ErrorBanner } from '../ui/StateCards';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { useToast } from '../ui/Toast';
@@ -71,6 +72,7 @@ export function TripWorkspace({ joinCode, inviteToken, onGoHome }: TripWorkspace
   const [activeConnections, setActiveConnections] = useState(1);
 
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [demoGuideOpen, setDemoGuideOpen] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [togglingStatus, setTogglingStatus] = useState(false);
@@ -645,6 +647,7 @@ export function TripWorkspace({ joinCode, inviteToken, onGoHome }: TripWorkspace
           currentMemberId={currentMemberId}
           onSwitchMember={handleSelectMember}
           onResetDemo={bundle.trip.isDemo ? handleResetDemo : undefined}
+          onOpenDemoGuide={bundle.trip.isDemo ? () => setDemoGuideOpen(true) : undefined}
           resettingDemo={resettingDemo}
         />
       )}
@@ -806,6 +809,14 @@ export function TripWorkspace({ joinCode, inviteToken, onGoHome }: TripWorkspace
           );
         }}
       />
+
+      {bundle.trip.isDemo && (
+        <DemoKickoffModal
+          open={demoGuideOpen}
+          onClose={() => setDemoGuideOpen(false)}
+          mode="replay"
+        />
+      )}
     </div>
   );
 }

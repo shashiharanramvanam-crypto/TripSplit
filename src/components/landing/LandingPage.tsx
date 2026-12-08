@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowRight, Lock, UserCheck } from 'lucide-react';
+import { ArrowRight, Lock, Play, UserCheck } from 'lucide-react';
 import { CreateTripForm } from './CreateTripForm';
 import { JoinTripForm } from './JoinTripForm';
+import { DemoKickoffModal } from './DemoKickoffModal';
 import { launchOrResetDemoTrip } from '../../lib/api/tripService';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { useToast } from '../ui/Toast';
@@ -15,6 +16,7 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
   const { openAuthModal } = useAuth();
   const { showToast } = useToast();
   const [launchingDemo, setLaunchingDemo] = useState(false);
+  const [demoVideoOpen, setDemoVideoOpen] = useState(false);
 
   const handleLaunchDemo = async () => {
     setLaunchingDemo(true);
@@ -28,6 +30,7 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
           localStorage.setItem(storageKey, admin.id);
         }
       }
+      setDemoVideoOpen(false);
       onNavigateTrip(joinCode);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to open demo trip.', 'error');
@@ -75,10 +78,11 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
             </button>
             <button
               type="button"
-              onClick={handleLaunchDemo}
+              onClick={() => setDemoVideoOpen(true)}
               disabled={launchingDemo}
-              className="px-3.5 sm:px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
+              <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
               {launchingDemo ? 'Opening...' : 'Try Demo'}
             </button>
           </div>
@@ -103,11 +107,12 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={handleLaunchDemo}
+                  onClick={() => setDemoVideoOpen(true)}
                   disabled={launchingDemo}
                   className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
                 >
-                  {launchingDemo ? 'Launching Rajasthan Trip...' : 'Launch Live Rajasthan Demo'}
+                  <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                  {launchingDemo ? 'Launching Rajasthan Trip...' : 'Watch & Try Rajasthan Demo'}
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
@@ -304,6 +309,14 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
           <span>Deterministic minor-unit finance engine · Real-time WebSocket sync</span>
         </div>
       </footer>
+
+      <DemoKickoffModal
+        open={demoVideoOpen}
+        onClose={() => setDemoVideoOpen(false)}
+        onEnterDemo={handleLaunchDemo}
+        launchingDemo={launchingDemo}
+        mode="kickoff"
+      />
     </div>
   );
 }

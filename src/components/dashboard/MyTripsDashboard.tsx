@@ -5,6 +5,7 @@ import { useToast } from '../ui/Toast';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { CreateTripForm } from '../landing/CreateTripForm';
 import { JoinTripForm } from '../landing/JoinTripForm';
+import { DemoKickoffModal } from '../landing/DemoKickoffModal';
 import { fetchMyTrips, launchOrResetDemoTrip } from '../../lib/api/tripService';
 import type { MyTripSummary } from '../../types/trip';
 
@@ -22,6 +23,7 @@ export function MyTripsDashboard({ onNavigateTrip }: MyTripsDashboardProps) {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [launchingDemo, setLaunchingDemo] = useState(false);
+  const [demoVideoOpen, setDemoVideoOpen] = useState(false);
 
   const loadTrips = useCallback(async () => {
     setLoading(true);
@@ -52,6 +54,7 @@ export function MyTripsDashboard({ onNavigateTrip }: MyTripsDashboardProps) {
     setLaunchingDemo(true);
     try {
       const { joinCode } = await launchOrResetDemoTrip(false);
+      setDemoVideoOpen(false);
       onNavigateTrip(joinCode);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to open demo trip.', 'error');
@@ -90,7 +93,7 @@ export function MyTripsDashboard({ onNavigateTrip }: MyTripsDashboardProps) {
             </a>
             <button
               type="button"
-              onClick={handleLaunchDemo}
+              onClick={() => setDemoVideoOpen(true)}
               disabled={launchingDemo}
               className="hover:text-slate-900 dark:hover:text-neutral-100 transition-colors whitespace-nowrap shrink-0"
             >
@@ -323,6 +326,14 @@ export function MyTripsDashboard({ onNavigateTrip }: MyTripsDashboardProps) {
           </div>
         </section>
       </main>
+
+      <DemoKickoffModal
+        open={demoVideoOpen}
+        onClose={() => setDemoVideoOpen(false)}
+        onEnterDemo={handleLaunchDemo}
+        launchingDemo={launchingDemo}
+        mode="kickoff"
+      />
     </div>
   );
 }

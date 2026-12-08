@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, RotateCcw } from 'lucide-react';
+import { Users, RotateCcw, Play } from 'lucide-react';
 import type { Member, Trip } from '../../types/trip';
 
 interface RoleSwitcherBarProps {
@@ -8,6 +8,7 @@ interface RoleSwitcherBarProps {
   currentMemberId: string | null;
   onSwitchMember: (memberId: string) => void;
   onResetDemo?: () => void;
+  onOpenDemoGuide?: () => void;
   resettingDemo?: boolean;
 }
 
@@ -17,6 +18,7 @@ export function RoleSwitcherBar({
   currentMemberId,
   onSwitchMember,
   onResetDemo,
+  onOpenDemoGuide,
   resettingDemo,
 }: RoleSwitcherBarProps) {
   return (
@@ -57,16 +59,30 @@ export function RoleSwitcherBar({
           </div>
         </div>
 
-        {trip.isDemo && onResetDemo && (
-          <button
-            type="button"
-            onClick={onResetDemo}
-            disabled={resettingDemo}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-neutral-900 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
-          >
-            <RotateCcw className="w-3 h-3" />
-            {resettingDemo ? 'Resetting...' : 'Reset demo'}
-          </button>
+        {trip.isDemo && (onOpenDemoGuide || onResetDemo) && (
+          <div className="flex items-center gap-1.5">
+            {onOpenDemoGuide && (
+              <button
+                type="button"
+                onClick={onOpenDemoGuide}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-white dark:hover:bg-neutral-900 rounded-md transition-colors whitespace-nowrap"
+              >
+                <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                Watch guide
+              </button>
+            )}
+            {onResetDemo && (
+              <button
+                type="button"
+                onClick={onResetDemo}
+                disabled={resettingDemo}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-neutral-900 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
+              >
+                <RotateCcw className="w-3 h-3" />
+                {resettingDemo ? 'Resetting...' : 'Reset demo'}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
