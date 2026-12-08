@@ -15,14 +15,14 @@ Plan shared multi-stop itineraries with distinct travel modes between every stop
 [![Tests](https://img.shields.io/badge/Unit_Tests-23%2F23_Passing-10B981?style=for-the-badge)](#testing--edge-case-verification)
 
 <p>
+  <a href="#chosen-vertical">Chosen Vertical</a> •
   <a href="#visual-tour">Visual Tour</a> •
+  <a href="#how-the-solution-works">How It Works</a> •
+  <a href="#approach--logic">Approach &amp; Logic</a> •
+  <a href="#assumptions-made">Assumptions</a> •
   <a href="#interactive-demo--walkthroughs">Demo &amp; Videos</a> •
-  <a href="#core-features">Features</a> •
-  <a href="#architecture">Architecture</a> •
-  <a href="#deterministic-finance-engine">Finance Math</a> •
-  <a href="#privacy--access-control">Privacy</a> •
   <a href="#quick-start">Quick Start</a> •
-  <a href="#api--websocket-reference">API Reference</a>
+  <a href="#reference-documentation">API &amp; Docs</a>
 </p>
 
 <br />
@@ -33,11 +33,18 @@ Plan shared multi-stop itineraries with distinct travel modes between every stop
 
 ---
 
-## Why TripSplit?
+## Chosen Vertical
 
-Group trips break down in two places: **changing itineraries** (mid-trip detours, mixed trains/cabs/buses) and **unfair expense math** (friends joining on Day 4, leaving early, splitting partial dinners, or tangled `A → B → C → A` debts).
+**Vertical:** **TravelTech & Collaborative Group FinTech** — *Multi-Stop Group Travel Planning & Fair Expense Settlement*
 
-TripSplit solves both in a single real-time workspace—and works in **two frictionless modes**:
+### The Problem
+Real-world group travel—college road trips, multi-city rail & cab circuits, family vacations, and friend getaways—almost always breaks down across disconnected tools:
+- **Fragmented itinerary planning**: Routes live in messy chat threads or static docs that break the moment the group adds a mid-trip stop (e.g., adding *Ajmer* between *Jaipur* and *Pushkar*) or mixes travel modes across legs (*Train → Car → Bus*).
+- **Unfair & error-prone expense splitting**: Generic split apps assume everyone joins on Day 1, stays until the final day, and splits every bill identically—forcing manual spreadsheet fixes when someone joins on Day 4, leaves early, skips an optional activity, or creates circular `A → B → C → A` debts.
+- **Onboarding & privacy friction**: Mandatory sign-ups kill adoption during a live trip, yet open-link tools lack real privacy for personal group budgets.
+
+### Our Focus
+**TripSplit** unifies collaborative multi-stop route planning and deterministic group accounting into a single real-time mobile-first workspace, supporting **two seamless operating modes**:
 
 | Mode | Best For | What You Get |
 | :--- | :--- | :--- |
@@ -127,17 +134,42 @@ Clicking **Try Demo** (or **Watch & Try Rajasthan Demo**) opens an interactive w
 
 ---
 
-## Core Features
+## How the Solution Works
+
+TripSplit models an entire group trip as a **live, synchronized workspace** organized around six connected stages:
+
+1. **Create or Join a Trip (Account or Zero-Signup Guest)**
+   - A Trip Admin creates a trip with a name, origin, destination, date range, and base currency (`INR`, `USD`, `EUR`, or `GBP`).
+   - Account trips default to **`private`** with a revocable invite link (`/trip/<CODE>?invite=<TOKEN>`); quick guest trips open immediately without signup.
+   - When a friend joins, TripSplit records their exact `joinedAt` timestamp automatically (and shows a sanitized *Invite Preview* first on private trips so no financial data leaks before joining).
+
+2. **Build & Edit the Multi-Stop Route Together**
+   - Travelers add intermediate stops anywhere between existing legs, reorder stops, edit arrival/departure schedules and notes, and choose a distinct travel mode per leg (**Car/Cab, Bus, Train, Flight, Bike/Scooter, Walking**).
+   - Every stop is geocoded and plotted live on an **Interactive Google Map** with numbered pins, mode-colored route paths, and optional Google Routes road polylines.
+
+3. **Discover Places at Every Stop**
+   - Clicking **Guide** on any stop opens the **Explore Drawer**, fetching live nearby **Attractions, Local Food, Cafes, and Stays** via Google Places alongside an optional concise **Group Travel Brief** (Gemini with curated deterministic fallback).
+
+4. **Log Shared Expenses with Automatic Fairness Filtering**
+   - Any active member logs an expense (`Stay`, `Food`, `Transport`, `Activities`, `Shopping`, `Other`) using **Equal split** or **Exact amounts**.
+   - Based on the expense date, TripSplit automatically filters out travelers who joined later (`expenseDate < joinedAt`) or left earlier (`expenseDate > leftAt`). Trip Admins can toggle an explicit, auditable **Admin Override** when an upfront booking legitimately includes a late joiner.
+
+5. **Inspect Live Balances & Line-by-Line Audit Trails**
+   - Every expense save atomically updates each traveler's **Paid**, **Consumed**, and **Net Balance** (`paid − consumed`) and broadcasts a real-time WebSocket event (`/ws?joinCode=...`) so every connected phone or laptop refreshes instantly.
+   - Clicking any traveler opens a **Member Audit Drawer** explaining why they were `Included`, `Admin Override`, `Excluded (Joined later)`, `Excluded (Left earlier)`, or `Excluded (Partial group)` for every single expense.
+
+6. **Analyze Costs & Settle with Minimal Transfers**
+   - The **Settlement Dashboard** renders Category-Wise, Day-Wise, and Paid-vs-Consumed Recharts visualizations alongside a **Minimal Settlement Plan** that collapses circular debts into the fewest possible transfers, with 1-click summary copy for WhatsApp/chat and an Admin **Close & settle** lock.
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <h3>🗺️ Multi-Stop Route Planner &amp; Maps</h3>
       <ul>
-        <li>Origin, final destination &amp; unlimited intermediate stops with arrival/departure dates and notes.</li>
+        <li>Origin, final destination &amp; unlimited intermediate stops with schedules and shared notes.</li>
         <li><strong>Insert stops between any two legs</strong>, reorder safely, or delete with automatic leg reconciliation.</li>
         <li>Per-leg travel modes: <strong>Car/Cab, Bus, Train, Flight, Bike/Scooter, Walking</strong>.</li>
-        <li>Interactive <strong>Google Map</strong> with numbered markers, per-mode route lines, optional Google Routes road paths, worldwide Places Autocomplete &amp; stop Explore drawer.</li>
+        <li>Interactive <strong>Google Map</strong> with numbered markers, mode-colored lines, optional road routing, Places Autocomplete &amp; stop Explore drawer.</li>
       </ul>
     </td>
     <td width="50%" valign="top">
@@ -157,7 +189,7 @@ Clicking **Try Demo** (or **Watch & Try Rajasthan Demo**) opens an interactive w
         <li>Running net balance per traveler (<em>Owed</em> vs. <em>Owes</em>) and Paid vs. Consumed comparison bars.</li>
         <li>Click any traveler for a <strong>line-by-line audit drawer</strong> explaining every inclusion or exclusion.</li>
         <li><strong>Greedy debt simplification</strong> collapsing circular <code>A → B → C → A</code> debts into minimal transfers.</li>
-        <li>Category breakdown, day-wise spending trend, and paid-vs-consumed Recharts visuals + 1-click WhatsApp summary copy.</li>
+        <li>Category breakdown, day-wise spending trend, and paid-vs-consumed Recharts visuals + 1-click summary copy.</li>
       </ul>
     </td>
     <td width="50%" valign="top">
@@ -174,7 +206,11 @@ Clicking **Try Demo** (or **Watch & Try Rajasthan Demo**) opens an interactive w
 
 ---
 
-## Architecture
+## Approach & Logic
+
+Our engineering approach centers on **deterministic correctness**, **clean separation of pure domain logic from I/O**, and **real-world resilience**:
+
+### 1. System Architecture
 
 ```mermaid
 flowchart TB
@@ -211,7 +247,7 @@ flowchart TB
 
 ---
 
-## Deterministic Finance Engine
+### 2. Deterministic Finance & Fairness Logic (`src/lib/finance/engine.ts`)
 
 ```mermaid
 flowchart LR
@@ -222,10 +258,13 @@ flowchart LR
     E --> F["Greedy Two-Pointer<br/>Debt Simplification<br/>(≤ N − 1 Transfers)"]
 ```
 
-> [!NOTE]
-> All monetary math runs in **integer minor units** (paise/cents). LLMs are strictly restricted to optional travel briefings in `/api/suggestions` and never touch financial calculations.
+- **Integer Minor-Unit Accounting**: Every amount converts to integer minor units (`₹100.00 → 10000` paise) before any arithmetic. This completely prevents IEEE-754 floating-point drift (`0.1 + 0.2 !== 0.3`).
+- **Timestamp Eligibility**: Calendar dates (`YYYY-MM-DD`) normalize to end-of-day UTC (`T23:59:59.999Z`) so a traveler joining on Day `K` is eligible for Day `K` expenses while automatically excluded from Days `1..K-1`. Early leavers (`leftAt !== null`) are excluded from expenses dated after `leftAt`.
+- **Zero-Drift Remainder Allocation**: Participants are deduplicated and sorted lexicographically by `memberId`. Each receives `Math.floor(amountMinor / n)`, and the remaining `amountMinor % n` single minor units are assigned to the first `remainder` sorted participants—guaranteeing `sum(shares) === amountMinor` identically on client and server.
+- **Greedy Debt Simplification**: Members are partitioned into Creditors (`net > 0`) and Debtors (`net < 0`), sorted descending by magnitude (tie-broken by `memberId`), and matched via a two-pointer greedy sweep—eliminating circular `A → B → C → A` debts and guaranteeing at most `N − 1` transfers.
+- **Strict AI Boundary**: Gemini (`@google/genai`) is isolated exclusively to optional travel briefings in `/api/suggestions` and never performs financial calculations.
 
-### Canonical Rajasthan Trip (`RAJ-DEMO`) Proof
+#### Canonical Rajasthan Trip (`RAJ-DEMO`) Math Proof
 
 | Expense | Day | Paid By | Total | Eligible Participants & Exact Shares | Rule Demonstrated |
 | :--- | :---: | :--- | ---: | :--- | :--- |
@@ -236,9 +275,12 @@ flowchart LR
 
 **Final Minimal Transfers (3 payments, 0 circular debts)**: `Karan → Aman ₹3,233.34` · `Riya → Aman ₹2,033.33` · `Neha → Aman ₹300.00`
 
----
+### 3. Route Graph Integrity & Concurrency (`src/lib/route/engine.ts`)
+- Stops maintain a strictly contiguous `orderIndex` (`0..N-1`) with automatically derived `stopType` (`origin`, `intermediate`, `destination`).
+- Inserting, reordering, or deleting a stop runs through pure reconciliation functions that preserve unchanged consecutive leg travel modes (`fromStopId → toStopId`) and bridge or split affected legs cleanly.
+- Every structural route mutation checks an optimistic concurrency token (`expectedRouteVersion`); stale concurrent edits receive HTTP `409 Conflict` while WebSocket room broadcasts keep all clients synchronized.
 
-## Privacy & Access Control
+### 4. Privacy & Access Control (`src/server/auth.ts`)
 
 | Visibility | Created By | Workspace Access | Invite Link Controls | Role Switcher |
 | :--- | :--- | :--- | :--- | :---: |
@@ -246,7 +288,24 @@ flowchart LR
 | **`guest`** | No-signup user | Anyone with join code or link | Standard shareable link | Enabled |
 | **`demo`** | Built-in (`RAJ-DEMO`) | Public evaluator sandbox | Shareable `RAJ-DEMO` code | Enabled + Reset |
 
-Opening a private invite URL (`/trip/TRP-XXXX?invite=<token>`) shows a sanitized **Invite Preview** (trip title, route cities, dates, member count—zero expenses or private notes) until the friend joins with an account or as a guest.
+Opening a private invite URL (`/trip/TRP-XXXX?invite=<token>`) returns a sanitized **Invite Preview** (trip title, route cities, dates, member count—zero expenses or private notes) until the friend joins with an account or as a guest.
+
+---
+
+## Assumptions Made
+
+To keep the product predictable, transparent, and practical for real group travel, the following assumptions were made:
+
+| Area | Assumption & Rationale |
+| :--- | :--- |
+| **Single Base Currency per Trip** | Each trip uses one base currency (`INR`, `USD`, `EUR`, or `GBP`) with 2 decimal minor units (`100` paise/cents per unit). Multi-currency live FX conversion is intentionally out of scope so every settlement figure remains deterministic and auditable without fluctuating exchange rates. |
+| **Day-Level Expense Eligibility** | Expenses are dated by calendar day (`YYYY-MM-DD`) and normalized to `23:59:59.999Z` UTC. We assume a traveler who joins at any time on Day `K` is eligible for Day `K` shared expenses (e.g., Neha joining Day 4 morning participates in Day 4 expenses) while automatically excluded from Days `1..K-1`. |
+| **Debt Simplification Objective** | Settlement minimizes the **total number of transfers** (`≤ N − 1`) using a deterministic greedy creditor/debtor matcher rather than preserving original pairwise IOUs (e.g., if `A → B → C`, `A` pays `C` directly). |
+| **Remainder Cent/Paisa Allocation** | When an equal split cannot divide evenly (e.g., `₹1,000 ÷ 3`), the extra `1–2` paise/cents are assigned deterministically by lexicographically sorted `memberId` so every device computes the exact same totals without randomness. |
+| **Settlement Calculation vs. Payment Execution** | TripSplit calculates exact minimal settlement instructions and generates a shareable summary for UPI/bank/cash settlement; it does not execute real payment gateway transfers. |
+| **Trip Admin Governance** | The trip creator starts as **Trip Admin** and holds authority to toggle eligibility overrides, manage member roles/early-exits, pause or rotate private invite links, and close/reopen the trip. At least one active Trip Admin is always protected from demotion. |
+| **Guest Identity & Device Persistence** | On no-signup `guest` trips, member selection is stored locally in the browser for zero-friction collaboration. On `private` account trips, guest invitees receive an HMAC-signed per-trip session token tied to their browser until they claim their profile into a full account. |
+| **Graceful External Service Fallbacks** | Supabase, Google Maps Platform, and Gemini API keys are optional for local evaluation: if omitted, TripSplit falls back cleanly to atomic local JSON persistence (`.data/tripsplit-store.json`), curated city coordinates, and deterministic travel briefings so the app never crashes out-of-the-box. |
 
 ---
 
