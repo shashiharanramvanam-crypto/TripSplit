@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { createTrip } from '../../lib/api/tripService';
+import { PlaceAutocompleteInput } from '../maps/PlaceAutocompleteInput';
 import type { CurrencyCode } from '../../types/trip';
 
 interface CreateTripFormProps {
@@ -15,7 +16,15 @@ export function CreateTripForm({ onCreated }: CreateTripFormProps) {
 
   const [name, setName] = useState('');
   const [origin, setOrigin] = useState('');
+  const [originCoords, setOriginCoords] = useState<{ lat: number | null; lng: number | null }>({
+    lat: null,
+    lng: null,
+  });
   const [destination, setDestination] = useState('');
+  const [destCoords, setDestCoords] = useState<{ lat: number | null; lng: number | null }>({
+    lat: null,
+    lng: null,
+  });
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(nextWeek);
   const [baseCurrency, setBaseCurrency] = useState<CurrencyCode>('INR');
@@ -42,6 +51,10 @@ export function CreateTripForm({ onCreated }: CreateTripFormProps) {
         name: name.trim(),
         origin: origin.trim(),
         destination: destination.trim(),
+        originLat: originCoords.lat,
+        originLng: originCoords.lng,
+        destinationLat: destCoords.lat,
+        destinationLng: destCoords.lng,
         startDate,
         endDate,
         baseCurrency,
@@ -77,14 +90,21 @@ export function CreateTripForm({ onCreated }: CreateTripFormProps) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
           <label htmlFor="create-origin" className="block text-xs font-medium text-slate-700 dark:text-neutral-300 mb-1.5">
-            Origin city
+            Origin (any city, town, or village)
           </label>
-          <input
+          <PlaceAutocompleteInput
             id="create-origin"
-            type="text"
             value={origin}
-            onChange={(e) => setOrigin(e.target.value)}
-            placeholder="e.g., Chandigarh"
+            coords={originCoords}
+            onChange={(val) => {
+              setOrigin(val);
+              setOriginCoords({ lat: null, lng: null });
+            }}
+            onSelectPlace={(place) => {
+              setOrigin(place.name);
+              setOriginCoords({ lat: place.lat, lng: place.lng });
+            }}
+            placeholder="e.g., Chandigarh, Kumbhalgarh..."
             className={inputCls}
           />
         </div>
@@ -92,12 +112,19 @@ export function CreateTripForm({ onCreated }: CreateTripFormProps) {
           <label htmlFor="create-destination" className="block text-xs font-medium text-slate-700 dark:text-neutral-300 mb-1.5">
             Final destination
           </label>
-          <input
+          <PlaceAutocompleteInput
             id="create-destination"
-            type="text"
             value={destination}
-            onChange={(e) => setDestination(e.target.value)}
-            placeholder="e.g., Manali"
+            coords={destCoords}
+            onChange={(val) => {
+              setDestination(val);
+              setDestCoords({ lat: null, lng: null });
+            }}
+            onSelectPlace={(place) => {
+              setDestination(place.name);
+              setDestCoords({ lat: place.lat, lng: place.lng });
+            }}
+            placeholder="e.g., Tirthan Valley, Varkala..."
             className={inputCls}
           />
         </div>

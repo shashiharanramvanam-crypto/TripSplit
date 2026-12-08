@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { MapPin, ChevronDown, ChevronUp } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { PlaceAutocompleteInput } from '../maps/PlaceAutocompleteInput';
+import { MapPinPicker } from '../maps/MapPinPicker';
 import { geocodeStopBestEffort } from '../../lib/api/tripService';
 import { TRAVEL_MODES, type Stop, type TravelMode } from '../../types/trip';
 
@@ -56,6 +59,11 @@ export function StopModal({
   onSaveEdit,
 }: StopModalProps) {
   const [name, setName] = useState('');
+  const [coords, setCoords] = useState<{ lat: number | null; lng: number | null }>({
+    lat: null,
+    lng: null,
+  });
+  const [showPinPicker, setShowPinPicker] = useState(false);
   const [arrivalAt, setArrivalAt] = useState('');
   const [departureAt, setDepartureAt] = useState('');
   const [durationText, setDurationText] = useState('');
@@ -68,14 +76,17 @@ export function StopModal({
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setShowPinPicker(false);
     if (mode === 'edit' && editingStop) {
       setName(editingStop.name);
+      setCoords({ lat: editingStop.lat ?? null, lng: editingStop.lng ?? null });
       setArrivalAt(toLocalDateTimeInput(editingStop.arrivalAt));
       setDepartureAt(toLocalDateTimeInput(editingStop.departureAt));
       setDurationText(editingStop.durationText);
       setNotes(editingStop.notes);
     } else {
       setName('');
+      setCoords({ lat: null, lng: null });
       setArrivalAt('');
       setDepartureAt('');
       setDurationText('');
@@ -98,13 +109,23 @@ export function StopModal({
       const arrivalIso = arrivalAt ? new Date(`${arrivalAt}:00.000Z`).toISOString() : null;
       const departureIso = departureAt ? new Date(`${departureAt}:00.000Z`).toISOString() : null;
 
+      let finalLat = coords.lat;
+      let finalLng = coords.lng;
+
       if (mode === 'edit' && editingStop) {
-        let coords: { lat?: number | null; lng?: number | null } = {};
-        if (editingStop.name.trim().toLowerCase() !== name.trim().toLowerCase()) {
+        const nameChanged =
+          editingStop.name.trim().toLowerCase() !== name.trim().toLowerCase();
+        if ((finalLat === null || finalLng === null) && nameChanged) {
           const geo = await geocodeStopBestEffort(name.trim());
           if (geo.lat !== null && geo.lng !== null) {
-            coords = geo;
+            finalLat = geo.lat;
+            finalLng = geo.lng;
           }
+        }
+        const coordPatch: { lat?: number | null; lng?: number | null } = {};
+        if (finalLat !== null && finalLng !== null) {
+          coordPatch.lat = finalLat;
+          coordPatch.lng = finalLng;
         }
         await onSaveEdit(editingStop.id, {
           name: name.trim(),
@@ -112,10 +133,14 @@ export function StopModal({
           departureAt: departureIso,
           durationText: durationText.trim(),
           notes: notes.trim(),
-          ...coords,
+          ...coordPatch,
         });
       } else {
-        const geo = await geocodeStopBestEffort(name.trim());
+        if (finalLat === null || finalLng === null) {
+          const geo = await geocodeStopBestEffort(name.trim());
+          finalLat = geo.lat;
+          finalLng = geo.lng;
+        }
         await onSaveInsert({
           insertAfterIndex,
           name: name.trim(),
@@ -125,8 +150,8 @@ export function StopModal({
           notes: notes.trim(),
           modeBefore,
           modeAfter,
-          lat: geo.lat,
-          lng: geo.lng,
+          lat: finalLat,
+          lng: finalLng,
         });
       }
       onClose();
@@ -147,22 +172,59 @@ export function StopModal({
   const fieldCls =
     'w-full px-3.5 py-2.5 text-sm bg-white dark:bg-black text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 border border-slate-300 dark:border-neutral-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-600 dark:focus:border-indigo-400';
 
+  const hasCoords =
+    typeof coords.lat === 'number' &&
+    typeof coords.lng === 'number' &&
+    Number.isFinite(coords.lat) &&
+    Number.isFinite(coords.lng);
+
   return (
     <Modal open={open} onClose={onClose} title={title}>
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         <div>
-          <label htmlFor="stop-name" className="block text-xs font-medium text-slate-700 dark:text-neutral-300 mb-1.5">
-            Stop / city name
-          </label>
-          <input
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label htmlFor="stop-name" className="block text-xs font-medium text-slate-700 dark:text-neutral-300">
+              Stop, town, village, or landmark
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowPinPicker((v) => !v)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              <MapPin className="w-3 h-3" />
+              {showPinPicker ? 'Hide map picker' : 'Pick pin on map'}
+              {showPinPicker ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            </button>
+          </div>
+          <PlaceAutocompleteInput
             id="stop-name"
-            type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g., Chittorgarh, Jodhpur, Ajmer"
+            coords={coords}
+            onChange={(val) => {
+              setName(val);
+              setCoords({ lat: null, lng: null });
+            }}
+            onSelectPlace={(place) => {
+              setName(place.name);
+              setCoords({ lat: place.lat, lng: place.lng });
+            }}
+            placeholder="e.g., Chittorgarh, Jodhpur, Kumbhalgarh, Varkala..."
             className={fieldCls}
           />
+          {hasCoords && (
+            <p className="mt-1 text-[11px] font-mono-num text-emerald-700 dark:text-emerald-400">
+              Location pinned · {coords.lat!.toFixed(4)}, {coords.lng!.toFixed(4)}
+            </p>
+          )}
         </div>
+
+        {showPinPicker && (
+          <MapPinPicker
+            lat={coords.lat}
+            lng={coords.lng}
+            onChangeCoords={(next) => setCoords(next)}
+          />
+        )}
 
         {mode === 'insert' && (prevStopName || nextStopName) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-slate-50 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700 rounded-xl p-3.5">

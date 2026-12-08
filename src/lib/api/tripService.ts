@@ -9,6 +9,7 @@ import type {
   TripBundle,
   TripStatus,
 } from '../../types/trip';
+import { notifyMapsQuotaExceeded } from '../maps/quota';
 
 export class RouteConflictError extends Error {
   constructor(message = 'Route was updated by a teammate — refreshed to latest order') {
@@ -67,6 +68,10 @@ export async function createTrip(payload: {
   name: string;
   origin: string;
   destination: string;
+  originLat?: number | null;
+  originLng?: number | null;
+  destinationLat?: number | null;
+  destinationLng?: number | null;
   startDate: string;
   endDate: string;
   baseCurrency: CurrencyCode;
@@ -230,23 +235,32 @@ export async function geocodeStopBestEffort(
   if (!query) return { lat: null, lng: null };
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`,
-      {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      }
-    );
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
     clearTimeout(timer);
+    if (res.status === 429) {
+      notifyMapsQuotaExceeded();
+      return { lat: null, lng: null };
+    }
     if (!res.ok) return { lat: null, lng: null };
-    const rows = (await res.json()) as Array<{ lat?: string; lon?: string }>;
-    if (rows[0]?.lat && rows[0]?.lon) {
-      const lat = Number(rows[0].lat);
-      const lng = Number(rows[0].lon);
-      if (Number.isFinite(lat) && Number.isFinite(lng)) {
-        return { lat, lng };
-      }
+    const data = (await res.json()) as {
+      lat?: number | null;
+      lng?: number | null;
+      quotaExceeded?: boolean;
+    };
+    if (data.quotaExceeded) {
+      notifyMapsQuotaExceeded();
+    }
+    if (
+      typeof data.lat === 'number' &&
+      typeof data.lng === 'number' &&
+      Number.isFinite(data.lat) &&
+      Number.isFinite(data.lng)
+    ) {
+      return { lat: data.lat, lng: data.lng };
     }
     return { lat: null, lng: null };
   } catch {

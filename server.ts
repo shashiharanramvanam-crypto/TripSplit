@@ -7,6 +7,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI, Type } from '@google/genai';
 import { StoreError } from './src/server/store.ts';
 import { isSupabaseConfigured, tripRepository } from './src/server/repository.ts';
+import { geocodeLocationServer } from './src/server/geocoder.ts';
 import { getFallbackSuggestions } from './src/lib/suggestions/fallback.ts';
 import type { StopSuggestion, TravelMode } from './src/types/trip.ts';
 
@@ -110,10 +111,48 @@ async function startServer() {
     }
   });
 
+  // 2b. Server-side Google Maps Platform Geocoding Proxy (avoids CORS trap CF1)
+  app.get('/api/geocode', async (req: Request, res: Response) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!q) {
+        return res.json({ lat: null, lng: null });
+      }
+      const result = await geocodeLocationServer(q);
+      if (result.quotaExceeded) {
+        return res.status(429).json({ lat: null, lng: null, quotaExceeded: true });
+      }
+      return res.json(result);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
   // 3. Trip CRUD & Collaboration Endpoints
   app.post('/api/trips', async (req: Request, res: Response) => {
     try {
-      const result = await tripRepository.createTrip(req.body);
+      const body = { ...(req.body ?? {}) };
+      if (
+        typeof body.origin === 'string' &&
+        (typeof body.originLat !== 'number' || typeof body.originLng !== 'number')
+      ) {
+        const geo = await geocodeLocationServer(body.origin);
+        if (geo.lat !== null && geo.lng !== null) {
+          body.originLat = geo.lat;
+          body.originLng = geo.lng;
+        }
+      }
+      if (
+        typeof body.destination === 'string' &&
+        (typeof body.destinationLat !== 'number' || typeof body.destinationLng !== 'number')
+      ) {
+        const geo = await geocodeLocationServer(body.destination);
+        if (geo.lat !== null && geo.lng !== null) {
+          body.destinationLat = geo.lat;
+          body.destinationLng = geo.lng;
+        }
+      }
+      const result = await tripRepository.createTrip(body);
       res.status(201).json(result);
     } catch (err) {
       handleError(res, err);
@@ -168,7 +207,18 @@ async function startServer() {
   // 5. Atomic Multi-Stop Route Endpoints
   app.post('/api/trips/:tripId/stops/insert', async (req: Request, res: Response) => {
     try {
-      const bundle = await tripRepository.insertStopAtomic(req.params.tripId, req.body);
+      const body = { ...(req.body ?? {}) };
+      if (
+        typeof body.name === 'string' &&
+        (typeof body.lat !== 'number' || typeof body.lng !== 'number')
+      ) {
+        const geo = await geocodeLocationServer(body.name);
+        if (geo.lat !== null && geo.lng !== null) {
+          body.lat = geo.lat;
+          body.lng = geo.lng;
+        }
+      }
+      const bundle = await tripRepository.insertStopAtomic(req.params.tripId, body);
       broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
       res.status(201).json(bundle);
     } catch (err) {
@@ -193,7 +243,20 @@ async function startServer() {
 
   app.patch('/api/trips/:tripId/stops/:stopId', async (req: Request, res: Response) => {
     try {
-      const bundle = await tripRepository.updateStopDetails(req.params.tripId, req.params.stopId, req.body ?? {});
+      const patch = { ...(req.body ?? {}) };
+      if (
+        typeof patch.name === 'string' &&
+        patch.name.trim() &&
+        typeof patch.lat !== 'number' &&
+        typeof patch.lng !== 'number'
+      ) {
+        const geo = await geocodeLocationServer(patch.name);
+        if (geo.lat !== null && geo.lng !== null) {
+          patch.lat = geo.lat;
+          patch.lng = geo.lng;
+        }
+      }
+      const bundle = await tripRepository.updateStopDetails(req.params.tripId, req.params.stopId, patch);
       broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
       res.json(bundle);
     } catch (err) {

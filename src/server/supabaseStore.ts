@@ -447,6 +447,10 @@ export class SupabaseTripStore {
     name: string;
     origin: string;
     destination: string;
+    originLat?: number | null;
+    originLng?: number | null;
+    destinationLat?: number | null;
+    destinationLng?: number | null;
     startDate: string;
     endDate: string;
     baseCurrency: CurrencyCode;
@@ -497,8 +501,16 @@ export class SupabaseTripStore {
       .single();
     if (adminErr) translatePgError(adminErr);
 
-    const originCoords = lookupCityCoords(origin);
-    const destCoords = lookupCityCoords(destination);
+    const originFallback = lookupCityCoords(origin);
+    const destFallback = lookupCityCoords(destination);
+    const originCoords =
+      typeof input.originLat === 'number' && typeof input.originLng === 'number'
+        ? { lat: input.originLat, lng: input.originLng }
+        : originFallback;
+    const destCoords =
+      typeof input.destinationLat === 'number' && typeof input.destinationLng === 'number'
+        ? { lat: input.destinationLat, lng: input.destinationLng }
+        : destFallback;
 
     const { data: stopRows, error: stopErr } = await this.client
       .from('stops')

@@ -19,6 +19,10 @@ export interface TripRepository {
     name: string;
     origin: string;
     destination: string;
+    originLat?: number | null;
+    originLng?: number | null;
+    destinationLat?: number | null;
+    destinationLng?: number | null;
     startDate: string;
     endDate: string;
     baseCurrency: CurrencyCode;

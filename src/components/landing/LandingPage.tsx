@@ -225,7 +225,7 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
                 <p className="text-xs font-mono-num text-indigo-600 dark:text-indigo-400 font-semibold">01</p>
                 <h3 className="mt-1.5 text-sm font-semibold text-slate-900 dark:text-neutral-100">Multi-stop route planning</h3>
                 <p className="mt-1.5 text-sm text-slate-600 dark:text-neutral-400 leading-relaxed">
-                  Insert stops between any two cities, reorder legs safely with version locks, set travel modes per leg, and view the live Leaflet map.
+                  Insert any city, town, or landmark between legs, reorder safely with version locks, set travel modes per leg, and view the interactive Google Map.
                 </p>
               </div>
               <div>
