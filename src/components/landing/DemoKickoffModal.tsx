@@ -10,12 +10,45 @@ export interface DemoVideoChapter {
   timeLabel: string;
 }
 
-export const DEMO_VIDEO_CHAPTERS: DemoVideoChapter[] = [
+export const DEMO_VIDEO_CHAPTERS_DESKTOP: DemoVideoChapter[] = [
   { id: 'create', step: '01', label: 'Create & launch', time: 0, timeLabel: '0:00' },
   { id: 'route', step: '02', label: 'Route & explore', time: 16.5, timeLabel: '0:17' },
   { id: 'expenses', step: '03', label: 'Add expenses', time: 24.5, timeLabel: '0:25' },
   { id: 'settlement', step: '04', label: 'Balances & settle', time: 42.0, timeLabel: '0:42' },
 ];
+
+export const DEMO_VIDEO_CHAPTERS_MOBILE: DemoVideoChapter[] = [
+  { id: 'create', step: '01', label: 'Create & launch', time: 0, timeLabel: '0:00' },
+  { id: 'route', step: '02', label: 'Route & explore', time: 15.6, timeLabel: '0:16' },
+  { id: 'expenses', step: '03', label: 'Add expenses', time: 22.1, timeLabel: '0:22' },
+  { id: 'settlement', step: '04', label: 'Balances & settle', time: 38.9, timeLabel: '0:39' },
+];
+
+export const DEMO_VIDEO_CHAPTERS = DEMO_VIDEO_CHAPTERS_DESKTOP;
+
+function useIsPhoneViewport(): boolean {
+  const [isPhone, setIsPhone] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return window.matchMedia('(max-width: 767px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(max-width: 767px)');
+    const handleChange = (e: MediaQueryListEvent) => setIsPhone(e.matches);
+    setIsPhone(mql.matches);
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleChange);
+      return () => mql.removeEventListener('change', handleChange);
+    }
+    mql.addListener(handleChange);
+    return () => mql.removeListener(handleChange);
+  }, []);
+
+  return isPhone;
+}
 
 interface DemoKickoffModalProps {
   open: boolean;
@@ -32,10 +65,22 @@ export function DemoKickoffModal({
   launchingDemo = false,
   mode = 'kickoff',
 }: DemoKickoffModalProps) {
+  const isPhone = useIsPhoneViewport();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [videoEnded, setVideoEnded] = useState(false);
   const [videoError, setVideoError] = useState(false);
+
+  const chapters = isPhone ? DEMO_VIDEO_CHAPTERS_MOBILE : DEMO_VIDEO_CHAPTERS_DESKTOP;
+  const mp4Src = isPhone
+    ? '/assets/tripsplit-demo-kickoff-mobile.mp4'
+    : '/assets/tripsplit-demo-kickoff.mp4';
+  const webmSrc = isPhone
+    ? '/assets/tripsplit-demo-kickoff-mobile.webm'
+    : '/assets/tripsplit-demo-kickoff.webm';
+  const posterSrc = isPhone
+    ? '/assets/tripsplit-demo-poster-mobile.jpg'
+    : '/assets/tripsplit-demo-poster.jpg';
 
   useEffect(() => {
     if (!open) return;
@@ -53,17 +98,17 @@ export function DemoKickoffModal({
         });
       }
     }
-  }, [open]);
+  }, [open, isPhone]);
 
   const activeChapterId = useMemo(() => {
-    let active = DEMO_VIDEO_CHAPTERS[0].id;
-    for (const ch of DEMO_VIDEO_CHAPTERS) {
+    let active = chapters[0].id;
+    for (const ch of chapters) {
       if (currentTime >= ch.time - 0.3) {
         active = ch.id;
       }
     }
     return active;
-  }, [currentTime]);
+  }, [currentTime, chapters]);
 
   const handleSeekChapter = (chapter: DemoVideoChapter) => {
     const video = videoRef.current;
@@ -95,19 +140,30 @@ export function DemoKickoffModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Rajasthan Trip — 55s Interactive Walkthrough"
+      title={
+        isPhone
+          ? 'Rajasthan Trip — Mobile Walkthrough'
+          : 'Rajasthan Trip — 55s Interactive Walkthrough'
+      }
       subtitle={
         isReplay
           ? 'Jump to any section to see how routes, shared expenses, and deterministic splits work.'
           : 'Watch a quick tour of TripSplit in action, then jump straight into the live RAJ-DEMO workspace to edit stops and expenses yourself.'
       }
-      maxWidthClass="max-w-4xl"
+      maxWidthClass={isPhone ? 'max-w-md' : 'max-w-4xl'}
     >
       <div className="space-y-4">
-        {/* 16:9 Video Stage */}
-        <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-neutral-800">
+        {/* Responsive Video Stage: 9:16 Portrait on Phone, 16:9 Landscape on Desktop */}
+        <div
+          className={
+            isPhone
+              ? 'relative mx-auto aspect-[9/16] h-[46vh] min-h-[290px] max-h-[430px] rounded-xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-neutral-800'
+              : 'relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-neutral-800'
+          }
+        >
           {!videoError ? (
             <video
+              key={isPhone ? 'phone-video' : 'desktop-video'}
               ref={videoRef}
               className="w-full h-full object-contain bg-slate-950"
               autoPlay
@@ -115,14 +171,14 @@ export function DemoKickoffModal({
               playsInline
               controls
               preload="auto"
-              poster="/assets/tripsplit-demo-poster.jpg"
+              poster={posterSrc}
               onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
               onPlay={() => setVideoEnded(false)}
               onEnded={() => setVideoEnded(true)}
               onError={() => setVideoError(true)}
             >
-              <source src="/assets/tripsplit-demo-kickoff.mp4" type="video/mp4" />
-              <source src="/assets/tripsplit-demo-kickoff.webm" type="video/webm" />
+              <source src={mp4Src} type="video/mp4" />
+              <source src={webmSrc} type="video/webm" />
             </video>
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-slate-950 text-slate-200">
@@ -135,23 +191,23 @@ export function DemoKickoffModal({
 
           {/* Post-playback handoff overlay */}
           {videoEnded && !videoError && (
-            <div className="absolute inset-0 bg-slate-950/75 flex flex-col items-center justify-center p-6 text-center">
-              <p className="text-xs font-mono-num uppercase tracking-wider text-indigo-300 font-semibold">
+            <div className="absolute inset-0 bg-slate-950/80 flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+              <p className="text-[11px] font-mono-num uppercase tracking-wider text-indigo-300 font-semibold">
                 Walkthrough complete
               </p>
-              <h3 className="mt-1.5 text-lg sm:text-xl font-semibold text-white">
+              <h3 className="mt-1.5 text-base sm:text-xl font-semibold text-white">
                 Now try changing anything live in RAJ-DEMO
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-slate-300 max-w-md">
                 Add new stops, log expenses with late-joiner filtering, switch traveler views, or reset the demo anytime.
               </p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <div className="mt-4 sm:mt-5 flex flex-wrap items-center justify-center gap-2">
                 {!isReplay && onEnterDemo ? (
                   <button
                     type="button"
                     onClick={onEnterDemo}
                     disabled={launchingDemo}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
                   >
                     {launchingDemo ? 'Opening RAJ-DEMO...' : 'Try it live in Rajasthan Demo'}
                     <ArrowRight className="w-4 h-4" />
@@ -160,7 +216,7 @@ export function DemoKickoffModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap"
                   >
                     Back to live workspace
                     <ArrowRight className="w-4 h-4" />
@@ -169,7 +225,7 @@ export function DemoKickoffModal({
                 <button
                   type="button"
                   onClick={handleReplay}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-100 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-100 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg transition-colors whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Replay
@@ -185,7 +241,7 @@ export function DemoKickoffModal({
           role="group"
           aria-label="Walkthrough chapters"
         >
-          {DEMO_VIDEO_CHAPTERS.map((chapter) => {
+          {chapters.map((chapter) => {
             const active = activeChapterId === chapter.id && !videoEnded;
             return (
               <button
