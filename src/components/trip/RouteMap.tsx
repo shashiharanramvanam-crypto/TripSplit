@@ -9,7 +9,7 @@
  * - https://developers.google.com/maps/documentation/javascript/routes?utm_campaign=gmp_mcp_codeassist_v1_aistudio
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Map as GoogleMap,
   AdvancedMarker,
@@ -268,8 +268,24 @@ function RouteOverlays({
       const byId: Record<string, GeocodedStop> = {};
       for (const s of stopsRef.current) byId[s.id] = s;
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const RouteClass = (routesLib as any).Route;
+      type ComputeRoutesRequest = {
+        origin: { lat: number; lng: number };
+        destination: { lat: number; lng: number };
+        travelMode: 'DRIVING' | 'WALKING';
+        fields: string[];
+      };
+      type RoutesLibraryWithRoute = {
+        Route?: {
+          computeRoutes?: (req: ComputeRoutesRequest) => Promise<{
+            routes?: Array<{
+              path?: google.maps.LatLngLiteral[] | google.maps.LatLng[];
+              distanceMeters?: number;
+              durationMillis?: number;
+            }>;
+          }>;
+        };
+      };
+      const RouteClass = (routesLib as unknown as RoutesLibraryWithRoute).Route;
       if (!RouteClass || typeof RouteClass.computeRoutes !== 'function') {
         onRoadLoadingRef.current(false);
         return;

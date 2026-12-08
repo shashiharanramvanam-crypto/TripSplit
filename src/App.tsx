@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { ToastProvider } from './components/ui/Toast';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { SkipLink } from './components/ui/SkipLink';
 import { ThemeProvider } from './lib/theme/ThemeContext';
 import { AuthProvider, useAuth } from './lib/auth/AuthContext';
 import { AuthModal } from './components/auth/AuthModal';
@@ -74,8 +76,13 @@ function AppShell() {
 
   return (
     <>
+      <SkipLink />
+
       {mapsQuotaExceeded && (
-        <div className="bg-amber-50 dark:bg-amber-950/95 border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+        <div
+          role="status"
+          className="bg-amber-50 dark:bg-amber-950/95 border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm"
+        >
           <span>
             Google Maps Platform quota reached. If you are the app owner, visit{' '}
             <a
@@ -92,11 +99,13 @@ function AppShell() {
       )}
 
       {routeState.joinCode ? (
-        <TripWorkspace
-          joinCode={routeState.joinCode}
-          inviteToken={routeState.inviteToken}
-          onGoHome={navigateHome}
-        />
+        <ErrorBoundary fallbackTitle="Trip workspace encountered an error">
+          <TripWorkspace
+            joinCode={routeState.joinCode}
+            inviteToken={routeState.inviteToken}
+            onGoHome={navigateHome}
+          />
+        </ErrorBoundary>
       ) : isAuthenticated ? (
         <MyTripsDashboard onNavigateTrip={navigateToTrip} />
       ) : (
@@ -112,13 +121,15 @@ export default function App() {
   const mapsApiKey = getGoogleMapsApiKey();
 
   const content = (
-    <ThemeProvider>
-      <ToastProvider>
-        <AuthProvider>
-          <AppShell />
-        </AuthProvider>
-      </ToastProvider>
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <AppShell />
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 
   if (!mapsApiKey) {

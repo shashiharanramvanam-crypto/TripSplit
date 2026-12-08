@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ArrowRight, Lock, Play, UserCheck } from 'lucide-react';
 import { CreateTripForm } from './CreateTripForm';
 import { JoinTripForm } from './JoinTripForm';
@@ -89,7 +89,7 @@ export function LandingPage({ onNavigateTrip }: LandingPageProps) {
         </div>
       </header>
 
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
         {/* Hero Section */}
         <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-10 sm:pt-16 sm:pb-14">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">

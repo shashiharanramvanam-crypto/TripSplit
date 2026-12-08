@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { createTrip } from '../../lib/api/tripService';
 import { PlaceAutocompleteInput } from '../maps/PlaceAutocompleteInput';
+import { INPUT_CLASS } from '../ui/FormField';
 import type { CurrencyCode, TripVisibility } from '../../types/trip';
 
 interface CreateTripFormProps {
@@ -81,9 +83,6 @@ export function CreateTripForm({
     }
   };
 
-  const inputCls =
-    'w-full px-3.5 py-2.5 text-sm bg-white dark:bg-black text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 border border-slate-300 dark:border-neutral-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-600 dark:focus:border-indigo-400';
-
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4">
       <div>
@@ -96,7 +95,7 @@ export function CreateTripForm({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g., Himachal Road Trip"
-          className={inputCls}
+          className={INPUT_CLASS}
         />
       </div>
 
@@ -118,7 +117,7 @@ export function CreateTripForm({
               setOriginCoords({ lat: place.lat, lng: place.lng });
             }}
             placeholder="e.g., Chandigarh, Kumbhalgarh..."
-            className={inputCls}
+            className={INPUT_CLASS}
           />
         </div>
         <div>
@@ -138,7 +137,7 @@ export function CreateTripForm({
               setDestCoords({ lat: place.lat, lng: place.lng });
             }}
             placeholder="e.g., Tirthan Valley, Varkala..."
-            className={inputCls}
+            className={INPUT_CLASS}
           />
         </div>
       </div>
@@ -153,7 +152,7 @@ export function CreateTripForm({
             type="date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
-            className={`${inputCls} tabular-nums`}
+            className={`${INPUT_CLASS} tabular-nums`}
           />
         </div>
         <div>
@@ -165,7 +164,7 @@ export function CreateTripForm({
             type="date"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
-            className={`${inputCls} tabular-nums`}
+            className={`${INPUT_CLASS} tabular-nums`}
           />
         </div>
       </div>
@@ -181,7 +180,7 @@ export function CreateTripForm({
             value={adminName}
             onChange={(e) => setAdminName(e.target.value)}
             placeholder="e.g., Aman"
-            className={inputCls}
+            className={INPUT_CLASS}
           />
         </div>
         <div>
@@ -192,7 +191,7 @@ export function CreateTripForm({
             id="create-currency"
             value={baseCurrency}
             onChange={(e) => setBaseCurrency(e.target.value as CurrencyCode)}
-            className={inputCls}
+            className={INPUT_CLASS}
           >
             {CURRENCIES.map((code) => (
               <option key={code} value={code}>

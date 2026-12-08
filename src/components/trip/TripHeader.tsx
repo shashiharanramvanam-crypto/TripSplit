@@ -1,4 +1,4 @@
-import React from 'react';
+
 import { ChevronLeft, Share2, Lock, Unlock, Plus, Wifi, WifiOff } from 'lucide-react';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import type { Member, Trip } from '../../types/trip';

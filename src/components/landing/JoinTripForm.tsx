@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { getTripOrPreviewByJoinCode, parseJoinInput } from '../../lib/api/tripService';
 

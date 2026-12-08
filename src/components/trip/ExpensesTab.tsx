@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Plus, Search, Pencil, Trash2 } from 'lucide-react';
 import { EmptyState } from '../ui/StateCards';
 import { extractDateKey } from '../../lib/finance/calculator';

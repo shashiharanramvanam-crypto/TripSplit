@@ -1,0 +1,50 @@
+{
+  "trips": {
+    "trip_403d44c8-69a6-4dff-b1af-262ff2306220": {
+      "visibility": "guest",
+      "ownerUserId": null,
+      "inviteToken": null,
+      "inviteEnabled": true
+    },
+    "trip_9051c5dd-40f7-4240-aecc-a1ad375c1ce3": {
+      "visibility": "guest",
+      "ownerUserId": null,
+      "inviteToken": null,
+      "inviteEnabled": true
+    },
+    "trip_c071ba5a-0847-4e31-a008-e6ce2ce7feb2": {
+      "visibility": "guest",
+      "ownerUserId": null,
+      "inviteToken": null,
+      "inviteEnabled": true
+    },
+    "trip_8a363313-8e82-427f-a507-c6a48f559804": {
+      "visibility": "guest",
+      "ownerUserId": null,
+      "inviteToken": null,
+      "inviteEnabled": true
+    }
+  },
+  "members": {
+    "mem_2b0b7538-9c50-4b13-aa04-2f42e36cbc1d": {
+      "tripId": "trip_403d44c8-69a6-4dff-b1af-262ff2306220",
+      "userId": null,
+      "isGuest": true
+    },
+    "mem_5f4533d6-e1a9-4616-a9f7-84f0afe72ac2": {
+      "tripId": "trip_9051c5dd-40f7-4240-aecc-a1ad375c1ce3",
+      "userId": null,
+      "isGuest": true
+    },
+    "mem_8bf9aa94-f730-47c3-8ca6-4e8d20c0571b": {
+      "tripId": "trip_c071ba5a-0847-4e31-a008-e6ce2ce7feb2",
+      "userId": null,
+      "isGuest": true
+    },
+    "mem_b20a7419-04bc-47e0-b243-0b68b80e51e4": {
+      "tripId": "trip_8a363313-8e82-427f-a507-c6a48f559804",
+      "userId": null,
+      "isGuest": true
+    }
+  }
+}

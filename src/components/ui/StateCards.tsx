@@ -1,15 +1,20 @@
-import React from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 
 export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
+  const rowKeys = Array.from({ length: rows }, (_, idx) => `skeleton-row-${idx + 1}`);
   return (
-    <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Loading content">
+    <div
+      role="status"
+      className="space-y-4 animate-pulse"
+      aria-busy="true"
+      aria-label="Loading content"
+    >
       <div className="h-8 w-56 bg-slate-200 dark:bg-neutral-900 rounded-lg" />
       <div className="h-4 w-80 max-w-full bg-slate-100 dark:bg-neutral-900/70 rounded" />
       <div className="space-y-3 pt-2">
-        {Array.from({ length: rows }).map((_, i) => (
+        {rowKeys.map((rowKey) => (
           <div
-            key={i}
+            key={rowKey}
             className="h-20 bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 flex items-center justify-between"
           >
             <div className="space-y-2 flex-1">

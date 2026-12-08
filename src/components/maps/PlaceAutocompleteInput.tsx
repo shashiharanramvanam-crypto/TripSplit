@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, MapPin, Check } from 'lucide-react';
 import { useAutocompleteSuggestions, type ResolvedPlace } from '../../hooks/useAutocompleteSuggestions';
 
@@ -147,9 +148,11 @@ export function PlaceAutocompleteInput({
                 const secondary = pred.secondaryText?.text || '';
                 const isActive = idx === activeIndex;
                 return (
-                  <li key={pred.placeId || `${main}-${idx}`} role="option" aria-selected={isActive}>
+                  <li key={pred.placeId || `${main}-${secondary}`} role="presentation">
                     <button
                       type="button"
+                      role="option"
+                      aria-selected={isActive}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         void handleChoose(s);

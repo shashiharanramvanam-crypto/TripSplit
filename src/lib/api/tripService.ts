@@ -444,7 +444,8 @@ export type SyncStatus = 'connecting' | 'live' | 'reconnecting';
 export function subscribeToTripChanges(
   joinCode: string,
   onChange: () => void,
-  onStatusChange: (status: SyncStatus, activeConnections?: number) => void
+  onStatusChange: (status: SyncStatus, activeConnections?: number) => void,
+  tripId?: string
 ): () => void {
   let ws: WebSocket | null = null;
   let closedByClient = false;
@@ -473,7 +474,18 @@ export function subscribeToTripChanges(
     }
 
     ws.onopen = () => {
-      ws?.send(JSON.stringify({ type: 'subscribe', joinCode: joinCode.toUpperCase() }));
+      const normalizedCode = joinCode.toUpperCase();
+      const authToken = getAccessToken();
+      const guestToken =
+        (tripId ? getGuestTokenForTrip(tripId) : null) ?? getGuestTokenForTrip(normalizedCode);
+      ws?.send(
+        JSON.stringify({
+          type: 'subscribe',
+          joinCode: normalizedCode,
+          authToken: authToken || undefined,
+          guestToken: guestToken || undefined,
+        })
+      );
       onStatusChange('live');
     };
 

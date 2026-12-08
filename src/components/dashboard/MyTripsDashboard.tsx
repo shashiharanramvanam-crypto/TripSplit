@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Lock, LogOut, Plus, Compass, Users } from 'lucide-react';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { useToast } from '../ui/Toast';
@@ -121,7 +121,7 @@ export function MyTripsDashboard({ onNavigateTrip }: MyTripsDashboardProps) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8">
+      <main id="main-content" tabIndex={-1} className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8 focus:outline-none">
         {/* Welcome & Metrics Strip */}
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-slate-200 dark:border-neutral-800">
           <div>

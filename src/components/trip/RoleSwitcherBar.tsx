@@ -1,4 +1,4 @@
-import React from 'react';
+
 import { Users, RotateCcw, Play } from 'lucide-react';
 import type { Member, Trip } from '../../types/trip';
 

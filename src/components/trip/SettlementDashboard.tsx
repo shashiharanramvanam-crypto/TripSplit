@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -253,7 +253,7 @@ export function SettlementDashboard({
               const toName = memberNameById.get(t.toMemberId) ?? 'Member';
               return (
                 <div
-                  key={`${t.fromMemberId}-${t.toMemberId}-${idx}`}
+                  key={`${t.fromMemberId}-${t.toMemberId}-${t.amountMinor}`}
                   className="py-3.5 flex items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-2.5 text-sm min-w-0">
@@ -285,7 +285,11 @@ export function SettlementDashboard({
             <p className="text-xs text-slate-500 dark:text-neutral-400 py-16 text-center">No expense data yet.</p>
           ) : (
             <>
-              <div className="h-56 mt-4">
+              <div
+                className="h-56 mt-4"
+                role="img"
+                aria-label={`Category-wise spending bar chart across ${categoryChartData.length} categories totaling ${formatMoney(analytics.totalSpendMinor, currency)}`}
+              >
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={categoryChartData} layout="vertical" margin={{ left: 10, right: 20 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
@@ -304,8 +308,8 @@ export function SettlementDashboard({
                       ]}
                     />
                     <Bar dataKey="amount" radius={[0, 6, 6, 0]} barSize={22}>
-                      {categoryChartData.map((_, i) => (
-                        <Cell key={i} fill={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} />
+                      {categoryChartData.map((entry, i) => (
+                        <Cell key={entry.name} fill={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -339,39 +343,64 @@ export function SettlementDashboard({
           {dayTrendData.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-neutral-400 py-16 text-center">No daily spending data yet.</p>
           ) : (
-            <div className="h-64 mt-4">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={dayTrendData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: axisTickMuted }} />
-                  <YAxis tick={{ fontSize: 11, fill: axisTickMuted }} />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    formatter={(value: unknown, name: unknown) => [
-                      formatMoney(Math.round(Number(value) * 100), currency),
-                      String(name),
-                    ]}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 12, color: axisTickMuted }} />
-                  <Area
-                    type="monotone"
-                    dataKey="cumulative"
-                    name="Cumulative"
-                    stroke="#6366F1"
-                    fill={isDark ? 'rgba(99, 102, 241, 0.18)' : '#EEF2FF'}
-                    strokeWidth={2}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="daily"
-                    name="Daily spend"
-                    stroke="#10B981"
-                    fill={isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5'}
-                    strokeWidth={2}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <>
+              <div
+                className="h-64 mt-4"
+                role="img"
+                aria-label={`Day-wise spending trend area chart across ${dayTrendData.length} days`}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={dayTrendData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: axisTickMuted }} />
+                    <YAxis tick={{ fontSize: 11, fill: axisTickMuted }} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(value: unknown, name: unknown) => [
+                        formatMoney(Math.round(Number(value) * 100), currency),
+                        String(name),
+                      ]}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 12, color: axisTickMuted }} />
+                    <Area
+                      type="monotone"
+                      dataKey="cumulative"
+                      name="Cumulative"
+                      stroke="#6366F1"
+                      fill={isDark ? 'rgba(99, 102, 241, 0.18)' : '#EEF2FF'}
+                      strokeWidth={2}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="daily"
+                      name="Daily spend"
+                      stroke="#10B981"
+                      fill={isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5'}
+                      strokeWidth={2}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+              <table className="sr-only">
+                <caption>Day-wise spending trend summary</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col">Daily spend</th>
+                    <th scope="col">Cumulative spend</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {analytics.dayWiseTrend.map((d) => (
+                    <tr key={d.date}>
+                      <td>{d.date}</td>
+                      <td>{formatMoney(d.dailyMinor, currency)}</td>
+                      <td>{formatMoney(d.cumulativeMinor, currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
         </div>
       </div>
@@ -383,7 +412,11 @@ export function SettlementDashboard({
           Fair comparison accounting for late joiners, early exits, and partial splits
         </p>
 
-        <div className="h-64 mt-4">
+        <div
+          className="h-64 mt-4"
+          role="img"
+          aria-label={`Paid versus actual consumed bar chart for ${paidVsConsumedData.length} travelers`}
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={paidVsConsumedData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
@@ -406,12 +439,15 @@ export function SettlementDashboard({
         {/* Exact Tabular Ledger */}
         <div className="mt-5 overflow-x-auto">
           <table className="w-full text-sm border-t border-slate-200 dark:border-neutral-800">
+            <caption className="sr-only">
+              Per-traveler paid, consumed, and net settlement balance ledger
+            </caption>
             <thead>
               <tr className="text-xs text-slate-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-800">
-                <th className="py-2.5 text-left font-medium">Traveler</th>
-                <th className="py-2.5 text-right font-medium">Paid</th>
-                <th className="py-2.5 text-right font-medium">Consumed</th>
-                <th className="py-2.5 text-right font-medium">Net position</th>
+                <th scope="col" className="py-2.5 text-left font-medium">Traveler</th>
+                <th scope="col" className="py-2.5 text-right font-medium">Paid</th>
+                <th scope="col" className="py-2.5 text-right font-medium">Consumed</th>
+                <th scope="col" className="py-2.5 text-right font-medium">Net position</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-neutral-800/80">

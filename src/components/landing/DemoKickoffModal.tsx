@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Play, RotateCcw } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 
@@ -81,6 +81,9 @@ export function DemoKickoffModal({
   const posterSrc = isPhone
     ? '/assets/tripsplit-demo-poster-mobile.jpg'
     : '/assets/tripsplit-demo-poster.jpg';
+  const captionsSrc = isPhone
+    ? '/assets/tripsplit-demo-mobile.vtt'
+    : '/assets/tripsplit-demo-desktop.vtt';
 
   useEffect(() => {
     if (!open) return;
@@ -179,6 +182,13 @@ export function DemoKickoffModal({
             >
               <source src={mp4Src} type="video/mp4" />
               <source src={webmSrc} type="video/webm" />
+              <track
+                kind="captions"
+                src={captionsSrc}
+                srcLang="en"
+                label="English captions"
+                default
+              />
             </video>
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-slate-950 text-slate-200">

@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import {
   X,
   Compass,
@@ -71,7 +73,10 @@ export function StopSuggestionsDrawer({
   const [briefingLoading, setBriefingLoading] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(true);
 
+  const titleId = useId();
+  const drawerRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const categoryTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const stopIdentity = stop
     ? `${stop.id}:${stop.name}:${stop.lat ?? 'na'}:${stop.lng ?? 'na'}`
@@ -96,22 +101,8 @@ export function StopSuggestionsDrawer({
     }
   }, [open, stop?.id]);
 
-  // Escape key & body scroll lock
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    const focusTimer = window.setTimeout(() => closeBtnRef.current?.focus(), 40);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-      window.clearTimeout(focusTimer);
-    };
-  }, [open, onClose]);
+  // Focus trap, Escape key, scroll lock & focus restoration
+  useFocusTrap(drawerRef, open && Boolean(stop), onClose, closeBtnRef);
 
   // 1. Fetch AI / curated Group Travel Briefing once per stop
   useEffect(() => {
@@ -218,25 +209,42 @@ export function StopSuggestionsDrawer({
     setWiderByTab((prev) => ({ ...prev, [tabWiderKey]: true }));
   };
 
+  const handleCategoryKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % EXPLORE_CATEGORIES.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (idx - 1 + EXPLORE_CATEGORIES.length) % EXPLORE_CATEGORIES.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = EXPLORE_CATEGORIES.length - 1;
+
+    if (nextIdx !== null) {
+      e.preventDefault();
+      handleCategorySelect(EXPLORE_CATEGORIES[nextIdx].value);
+      categoryTabRefs.current[nextIdx]?.focus();
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 dark:bg-black/75 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="explore-drawer-title"
+      aria-labelledby={titleId}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="relative w-full sm:max-w-2xl h-full bg-white dark:bg-black border-l border-slate-200 dark:border-neutral-800 shadow-2xl flex flex-col transition-transform duration-200 ease-out"
+        ref={drawerRef}
+        tabIndex={-1}
+        className="relative w-full sm:max-w-2xl h-full bg-white dark:bg-black border-l border-slate-200 dark:border-neutral-800 shadow-2xl flex flex-col transition-transform duration-200 ease-out focus:outline-none"
         data-testid="explore-drawer"
       >
         {/* Sticky Drawer Header */}
         <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-start justify-between gap-4 bg-white dark:bg-black">
           <div className="min-w-0">
             <h2
-              id="explore-drawer-title"
+              id={titleId}
               className="text-lg font-semibold tracking-tight text-slate-900 dark:text-neutral-100 truncate"
             >
               Explore {stop.name}
@@ -269,7 +277,7 @@ export function StopSuggestionsDrawer({
             aria-label="Close explore drawer"
             className="p-2 -mr-1.5 rounded-lg text-slate-400 dark:text-neutral-400 hover:text-slate-700 dark:hover:text-neutral-100 hover:bg-slate-100 dark:hover:bg-neutral-900 transition-colors shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -280,16 +288,23 @@ export function StopSuggestionsDrawer({
           aria-label="Explore place categories"
         >
           <div className="flex items-center gap-1 min-w-max">
-            {EXPLORE_CATEGORIES.map((cat) => {
+            {EXPLORE_CATEGORIES.map((cat, idx) => {
               const Icon = CATEGORY_ICON[cat.value];
               const active = activeCategory === cat.value;
               return (
                 <button
                   key={cat.value}
+                  ref={(el) => {
+                    categoryTabRefs.current[idx] = el;
+                  }}
+                  id={`explore-tab-${cat.value}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  aria-controls={`explore-panel-${cat.value}`}
+                  tabIndex={active ? 0 : -1}
                   onClick={() => handleCategorySelect(cat.value)}
+                  onKeyDown={(e) => handleCategoryKeyDown(e, idx)}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-3 text-xs font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'border-indigo-600 dark:border-indigo-400 text-indigo-700 dark:text-indigo-300'
@@ -305,7 +320,12 @@ export function StopSuggestionsDrawer({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-5">
+        <div
+          id={`explore-panel-${activeCategory}`}
+          role="tabpanel"
+          aria-labelledby={`explore-tab-${activeCategory}`}
+          className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-5"
+        >
           {/* Collapsible Group Travel Briefing (Strictly Separate from Google Places) */}
           <section
             aria-label="Group travel briefing"
@@ -480,7 +500,7 @@ export function StopSuggestionsDrawer({
                       </h3>
                       <ul className="space-y-1.5 text-sm text-slate-700 dark:text-neutral-300">
                         {briefing.placesToVisit.map((item, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
+                          <li key={item} className="flex items-start gap-2">
                             <span className="font-mono-num text-xs text-slate-400 dark:text-neutral-500 mt-0.5">
                               0{idx + 1}.
                             </span>
@@ -495,8 +515,8 @@ export function StopSuggestionsDrawer({
                         Local food to try
                       </h3>
                       <ul className="space-y-1.5 text-sm text-slate-700 dark:text-neutral-300">
-                        {briefing.localFood.map((item, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
+                        {briefing.localFood.map((item) => (
+                          <li key={item} className="flex items-start gap-2">
                             <span className="text-slate-400 dark:text-neutral-500">·</span>
                             <span>{item}</span>
                           </li>

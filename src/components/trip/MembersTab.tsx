@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { UserPlus, Shield, UserMinus, UserCheck } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { joinTripAsMember, updateMemberStatus } from '../../lib/api/tripService';

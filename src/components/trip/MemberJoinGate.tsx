@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { UserPlus, ArrowRight } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import type { Member, Trip } from '../../types/trip';

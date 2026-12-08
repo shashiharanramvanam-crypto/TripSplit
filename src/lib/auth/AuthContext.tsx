@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import type React from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { authSignIn, authSignUp, type AuthResponse } from '../api/tripService';
 import { clearAllSessions, setAccessToken } from './sessionMemory';
 import type { AuthUser } from '../../types/trip';
