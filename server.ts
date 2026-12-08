@@ -8,8 +8,9 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { StoreError } from './src/server/store.ts';
 import { isSupabaseConfigured, tripRepository } from './src/server/repository.ts';
 import { geocodeLocationServer } from './src/server/geocoder.ts';
+import { fetchExplorePlacesServer } from './src/server/explorePlaces.ts';
 import { getFallbackSuggestions } from './src/lib/suggestions/fallback.ts';
-import type { StopSuggestion, TravelMode } from './src/types/trip.ts';
+import type { ExploreCategory, StopSuggestion, TravelMode } from './src/types/trip.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const distPath = path.resolve(process.cwd(), 'dist');
@@ -305,6 +306,48 @@ async function startServer() {
       const bundle = await tripRepository.deleteExpense(req.params.tripId, req.params.expenseId);
       broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
       res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // 6b. Explore Places Proxy (Google Maps Places API New, lazy per-category)
+  const ALLOWED_EXPLORE_CATEGORIES = new Set<ExploreCategory>([
+    'attractions',
+    'food',
+    'cafes',
+    'stays',
+  ]);
+
+  app.get('/api/explore/places', async (req: Request, res: Response) => {
+    const stopName = String(req.query.stopName ?? '').trim();
+    const rawCat = String(req.query.category ?? 'attractions').trim().toLowerCase() as ExploreCategory;
+    const category: ExploreCategory = ALLOWED_EXPLORE_CATEGORIES.has(rawCat) ? rawCat : 'attractions';
+    const wider = String(req.query.wider ?? '') === 'true';
+
+    if (!stopName) {
+      return res.status(400).json({ error: 'stopName query parameter is required' });
+    }
+
+    const rawLat = req.query.lat !== undefined && req.query.lat !== '' ? Number(req.query.lat) : null;
+    const rawLng = req.query.lng !== undefined && req.query.lng !== '' ? Number(req.query.lng) : null;
+    const lat =
+      rawLat !== null && Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? rawLat : null;
+    const lng =
+      rawLng !== null && Number.isFinite(rawLng) && rawLng >= -180 && rawLng <= 180 ? rawLng : null;
+
+    try {
+      const result = await fetchExplorePlacesServer({
+        stopName,
+        category,
+        lat,
+        lng,
+        wider,
+      });
+      if (result.quotaExceeded) {
+        return res.status(429).json(result);
+      }
+      res.json(result);
     } catch (err) {
       handleError(res, err);
     }

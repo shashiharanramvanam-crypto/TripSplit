@@ -425,6 +425,7 @@ export function RouteTab({ bundle, onBundleChange, onRefresh }: RouteTabProps) {
         stop={suggestStop}
         nextStopName={suggestNextStop?.name}
         travelMode={suggestLeg?.travelMode}
+        currencyCode={bundle.trip.baseCurrency}
       />
     </div>
   );

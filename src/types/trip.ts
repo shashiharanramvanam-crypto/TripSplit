@@ -154,6 +154,40 @@ export interface StopSuggestion {
   source: 'fallback' | 'gemini';
 }
 
+export type ExploreCategory = 'attractions' | 'food' | 'cafes' | 'stays';
+export type ExploreSortBy = 'rating' | 'reviews';
+
+export interface ExplorePlace {
+  id: string;
+  name: string;
+  categoryLabel: string | null;
+  address: string | null;
+  rating: number | null;
+  userRatingCount: number | null;
+  priceLevel: string | null;
+  openNow: boolean | null;
+  summary: string | null;
+  googleMapsUri: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+export interface ExplorePlacesResponse {
+  category: ExploreCategory;
+  places: ExplorePlace[];
+  source: 'google_places' | 'unavailable';
+  widerUsed: boolean;
+  quotaExceeded?: boolean;
+  error?: string;
+}
+
+export const EXPLORE_CATEGORIES: ReadonlyArray<{ value: ExploreCategory; label: string }> = [
+  { value: 'attractions', label: 'Attractions' },
+  { value: 'food', label: 'Local Food' },
+  { value: 'cafes', label: 'Cafes' },
+  { value: 'stays', label: 'Stays' },
+];
+
 export const EXPENSE_CATEGORIES: ReadonlyArray<{ value: ExpenseCategory; label: string }> = [
   { value: 'stay', label: 'Stay' },
   { value: 'food', label: 'Food' },

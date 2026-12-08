@@ -1,6 +1,8 @@
 import type {
   CurrencyCode,
   ExpenseCategory,
+  ExploreCategory,
+  ExplorePlacesResponse,
   Member,
   MemberRole,
   SplitType,
@@ -226,6 +228,57 @@ export async function fetchStopSuggestions(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export async function fetchExplorePlaces(params: {
+  stopName: string;
+  category: ExploreCategory;
+  lat?: number | null;
+  lng?: number | null;
+  wider?: boolean;
+}): Promise<ExplorePlacesResponse> {
+  const qs = new URLSearchParams({
+    stopName: params.stopName.trim(),
+    category: params.category,
+  });
+  if (typeof params.lat === 'number' && Number.isFinite(params.lat)) {
+    qs.set('lat', String(params.lat));
+  }
+  if (typeof params.lng === 'number' && Number.isFinite(params.lng)) {
+    qs.set('lng', String(params.lng));
+  }
+  if (params.wider) {
+    qs.set('wider', 'true');
+  }
+
+  const res = await fetch(`/api/explore/places?${qs.toString()}`, {
+    headers: { Accept: 'application/json' },
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<ExplorePlacesResponse>;
+
+  if (res.status === 429 || data.quotaExceeded) {
+    notifyMapsQuotaExceeded();
+    return {
+      category: params.category,
+      places: [],
+      source: 'unavailable',
+      widerUsed: Boolean(params.wider),
+      quotaExceeded: true,
+    };
+  }
+
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to load nearby ${params.category}.`);
+  }
+
+  return {
+    category: params.category,
+    places: Array.isArray(data.places) ? data.places : [],
+    source: data.source === 'google_places' ? 'google_places' : 'unavailable',
+    widerUsed: Boolean(data.widerUsed),
+    quotaExceeded: Boolean(data.quotaExceeded),
+    error: data.error,
+  };
 }
 
 export async function geocodeStopBestEffort(
