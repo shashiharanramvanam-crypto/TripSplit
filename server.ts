@@ -1,0 +1,402 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import express, { type Request, type Response } from 'express';
+import { WebSocketServer, WebSocket } from 'ws';
+import { GoogleGenAI, Type } from '@google/genai';
+import { StoreError } from './src/server/store.ts';
+import { isSupabaseConfigured, tripRepository } from './src/server/repository.ts';
+import { getFallbackSuggestions } from './src/lib/suggestions/fallback.ts';
+import type { StopSuggestion, TravelMode } from './src/types/trip.ts';
+
+const PORT = Number(process.env.PORT) || 3000;
+const distPath = path.resolve(process.cwd(), 'dist');
+const isProd =
+  process.env.NODE_ENV === 'production' ||
+  (process.env.NODE_ENV !== 'development' && fs.existsSync(distPath));
+
+// Server-side Gemini client (strictly optional; falls back gracefully when absent)
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+// Room-based WebSocket hub for real-time multi-user sync
+const tripRooms = new Map<string, Set<WebSocket>>();
+
+function broadcastTripUpdate(joinCode: string, routeVersion: number) {
+  const key = joinCode.toUpperCase();
+  const sockets = tripRooms.get(key);
+  if (!sockets) return;
+  const msg = JSON.stringify({
+    type: 'trip:updated',
+    joinCode: key,
+    routeVersion,
+    timestamp: new Date().toISOString(),
+  });
+  for (const ws of sockets) {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(msg);
+    }
+  }
+}
+
+function broadcastPresence(joinCode: string) {
+  const key = joinCode.toUpperCase();
+  const sockets = tripRooms.get(key);
+  if (!sockets) return;
+  const count = sockets.size;
+  const msg = JSON.stringify({
+    type: 'presence',
+    joinCode: key,
+    activeConnections: count,
+  });
+  for (const ws of sockets) {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(msg);
+    }
+  }
+}
+
+function handleError(res: Response, err: unknown) {
+  if (err instanceof StoreError) {
+    return res.status(err.statusCode).json({ error: err.message, code: err.code });
+  }
+  console.error('[TripSplit API Error]', err);
+  return res.status(500).json({ error: 'Internal server error', code: 'INTERNAL_ERROR' });
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+
+  // 1. Health Endpoint
+  app.get('/api/health', (_req: Request, res: Response) => {
+    const geminiConfigured = Boolean(
+      process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
+    );
+    res.json({
+      ok: true,
+      storage: tripRepository.backend,
+      supabaseConfigured: isSupabaseConfigured(),
+      realtime: 'websocket',
+      geminiConfigured,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // 2. Demo Launch / Reset Endpoint
+  app.post('/api/demo/launch', async (req: Request, res: Response) => {
+    try {
+      const reset = Boolean(req.body?.reset);
+      const bundle = await tripRepository.launchOrResetDemo(reset);
+      if (reset) {
+        broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      }
+      res.json({ joinCode: bundle.trip.joinCode, bundle });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // 3. Trip CRUD & Collaboration Endpoints
+  app.post('/api/trips', async (req: Request, res: Response) => {
+    try {
+      const result = await tripRepository.createTrip(req.body);
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.get('/api/trips/:joinCode', async (req: Request, res: Response) => {
+    try {
+      const bundle = await tripRepository.findByJoinCode(req.params.joinCode);
+      if (!bundle) {
+        return res.status(404).json({ error: 'Trip not found. Check your join code or invite link.', code: 'TRIP_NOT_FOUND' });
+      }
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.patch('/api/trips/:tripId/status', async (req: Request, res: Response) => {
+    try {
+      const status = req.body?.status === 'closed' ? 'closed' : 'active';
+      const bundle = await tripRepository.setTripStatus(req.params.tripId, status);
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // 4. Member Endpoints
+  app.post('/api/trips/:tripId/members', async (req: Request, res: Response) => {
+    try {
+      const { name, joinedAt } = req.body ?? {};
+      const result = await tripRepository.joinTrip(req.params.tripId, String(name ?? ''), joinedAt);
+      broadcastTripUpdate(result.bundle.trip.joinCode, result.bundle.trip.routeVersion);
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.patch('/api/trips/:tripId/members/:memberId', async (req: Request, res: Response) => {
+    try {
+      const bundle = await tripRepository.updateMember(req.params.tripId, req.params.memberId, req.body ?? {});
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // 5. Atomic Multi-Stop Route Endpoints
+  app.post('/api/trips/:tripId/stops/insert', async (req: Request, res: Response) => {
+    try {
+      const bundle = await tripRepository.insertStopAtomic(req.params.tripId, req.body);
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.status(201).json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.post('/api/trips/:tripId/stops/reorder', async (req: Request, res: Response) => {
+    try {
+      const { expectedVersion, orderedStopIds } = req.body ?? {};
+      const bundle = await tripRepository.reorderStopsAtomic(
+        req.params.tripId,
+        Number(expectedVersion),
+        Array.isArray(orderedStopIds) ? orderedStopIds : []
+      );
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.patch('/api/trips/:tripId/stops/:stopId', async (req: Request, res: Response) => {
+    try {
+      const bundle = await tripRepository.updateStopDetails(req.params.tripId, req.params.stopId, req.body ?? {});
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.delete('/api/trips/:tripId/stops/:stopId', async (req: Request, res: Response) => {
+    try {
+      const expectedVersion = Number(req.query.expectedVersion ?? req.body?.expectedVersion);
+      const bundle = await tripRepository.deleteStopAtomic(req.params.tripId, expectedVersion, req.params.stopId);
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.patch('/api/trips/:tripId/legs/:legId', async (req: Request, res: Response) => {
+    try {
+      const bundle = await tripRepository.updateLegMode(
+        req.params.tripId,
+        req.params.legId,
+        req.body?.travelMode as TravelMode
+      );
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // 6. Atomic Expense Endpoints
+  app.post('/api/trips/:tripId/expenses', async (req: Request, res: Response) => {
+    try {
+      const bundle = await tripRepository.upsertExpenseAtomic(req.params.tripId, req.body);
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.status(201).json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.delete('/api/trips/:tripId/expenses/:expenseId', async (req: Request, res: Response) => {
+    try {
+      const bundle = await tripRepository.deleteExpense(req.params.tripId, req.params.expenseId);
+      broadcastTripUpdate(bundle.trip.joinCode, bundle.trip.routeVersion);
+      res.json(bundle);
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // 7. Stop Suggestions Endpoint (Gemini with 5s timeout + deterministic fallback)
+  app.post('/api/suggestions', async (req: Request, res: Response) => {
+    const stopName = String(req.body?.stopName ?? '').trim();
+    const nextStopName = req.body?.nextStopName ? String(req.body.nextStopName).trim() : undefined;
+    const travelMode = req.body?.travelMode as TravelMode | undefined;
+
+    if (!stopName) {
+      return res.status(400).json({ error: 'stopName is required' });
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.json(getFallbackSuggestions(stopName, nextStopName, travelMode));
+    }
+
+    try {
+      const prompt = [
+        `Provide practical group-travel recommendations for "${stopName}".`,
+        nextStopName
+          ? `The group travels next to "${nextStopName}" by ${travelMode || 'car'}. Include a brief estimated travel time note.`
+          : '',
+        'Return concise, specific places to visit (3-4 items), local food must-tries (3 items), and one practical group travel tip.',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 5000)
+      );
+
+      const genPromise = ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              placesToVisit: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              localFood: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              travelTip: {
+                type: Type.STRING,
+              },
+              estimatedTravelTime: {
+                type: Type.STRING,
+              },
+            },
+            required: ['placesToVisit', 'localFood', 'travelTip'],
+          },
+        },
+      });
+
+      const response = await Promise.race([genPromise, timeoutPromise]);
+      const rawText = (response.text ?? '').trim();
+      const parsed = JSON.parse(rawText) as Partial<StopSuggestion>;
+
+      if (
+        Array.isArray(parsed.placesToVisit) &&
+        parsed.placesToVisit.length > 0 &&
+        Array.isArray(parsed.localFood) &&
+        parsed.localFood.length > 0 &&
+        typeof parsed.travelTip === 'string' &&
+        parsed.travelTip.trim()
+      ) {
+        const result: StopSuggestion = {
+          placesToVisit: parsed.placesToVisit.slice(0, 5),
+          localFood: parsed.localFood.slice(0, 4),
+          travelTip: parsed.travelTip.trim(),
+          estimatedTravelTime: parsed.estimatedTravelTime?.trim() || undefined,
+          source: 'gemini',
+        };
+        return res.json(result);
+      }
+      return res.json(getFallbackSuggestions(stopName, nextStopName, travelMode));
+    } catch {
+      return res.json(getFallbackSuggestions(stopName, nextStopName, travelMode));
+    }
+  });
+
+  // 8. Vite Dev Middleware / Static Production Assets
+  const httpServer = http.createServer(app);
+
+  // Attach WebSocket server for real-time room updates
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+  wss.on('connection', (ws) => {
+    let subscribedRoom: string | null = null;
+
+    ws.on('message', (raw) => {
+      try {
+        const parsed = JSON.parse(raw.toString()) as { type?: string; joinCode?: string };
+        if (parsed.type === 'subscribe' && parsed.joinCode) {
+          const nextRoom = parsed.joinCode.trim().toUpperCase();
+          if (subscribedRoom && subscribedRoom !== nextRoom) {
+            tripRooms.get(subscribedRoom)?.delete(ws);
+            broadcastPresence(subscribedRoom);
+          }
+          subscribedRoom = nextRoom;
+          if (!tripRooms.has(nextRoom)) {
+            tripRooms.set(nextRoom, new Set());
+          }
+          tripRooms.get(nextRoom)!.add(ws);
+          ws.send(JSON.stringify({ type: 'subscribed', joinCode: nextRoom }));
+          broadcastPresence(nextRoom);
+        }
+      } catch {
+        // ignore malformed client frames
+      }
+    });
+
+    ws.on('close', () => {
+      if (subscribedRoom) {
+        const set = tripRooms.get(subscribedRoom);
+        if (set) {
+          set.delete(ws);
+          if (set.size === 0) {
+            tripRooms.delete(subscribedRoom);
+          } else {
+            broadcastPresence(subscribedRoom);
+          }
+        }
+      }
+    });
+  });
+
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`TripSplit server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start TripSplit server:', err);
+  process.exit(1);
+});
