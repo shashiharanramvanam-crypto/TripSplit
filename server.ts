@@ -712,10 +712,28 @@ async function startServer() {
   // 8. Vite Dev Middleware / Static Production Assets
   const httpServer = http.createServer(app);
 
-  // Attach WebSocket server for real-time room updates
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+  // Attach WebSocket server in noServer mode so non-/ws upgrades never collide with Vite middleware
+  const wss = new WebSocketServer({ noServer: true });
+
+  wss.on('error', (err) => {
+    console.warn('WebSocketServer error:', err.message);
+  });
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    const pathname = (request.url || '').split('?')[0];
+    if (pathname === '/ws') {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    }
+  });
+
   wss.on('connection', (ws) => {
     let subscribedRoom: string | null = null;
+
+    ws.on('error', () => {
+      // Ignore abrupt client disconnects so they never crash the server process
+    });
 
     ws.on('message', (raw) => {
       try {
@@ -757,7 +775,10 @@ async function startServer() {
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -768,10 +789,18 @@ async function startServer() {
     });
   }
 
+  httpServer.on('error', (err) => {
+    console.error('HTTP server error:', err);
+  });
+
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`TripSplit server running on http://0.0.0.0:${PORT}`);
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection in TripSplit server:', reason);
+});
 
 startServer().catch((err) => {
   console.error('Failed to start TripSplit server:', err);
